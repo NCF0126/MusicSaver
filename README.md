@@ -21,8 +21,10 @@ preset system so the same pipeline can target other formats.
 2. **Resolve** each row to a concrete audio file:
    - first against a local music folder (fuzzy match on filename + embedded tags),
    - optionally via the built-in `yt-dlp` downloader for tracks not found locally.
-3. **Choose the audio quality.** The preset or custom format/bitrate/sample-rate
-   selection is validated against a perceptual policy (see
+3. **Choose the playback target and audio quality.** Pick USB flash drive or
+   iPhone/iPod, then use the one-click best-audible setting or any combination
+   that target can play. The target matrix and perceptual policy reject
+   incompatible, lossless and inaudible settings (see
    [Audio quality](#audio-quality--and-why-the-list-stops-where-it-does)).
 4. **Transcode** to that target with `ffmpeg`.
 5. **Tag** the file with correct title/artist/album/track metadata.
@@ -92,13 +94,25 @@ Selected by default: `acura-tsx-2011` — **2011 Acura TSX (USB, MP3 256)**.
 | Folder template | `{artist}/{album}` |
 | Filename template | `{track_number:02d} - {title}` |
 | Filename safety | ASCII-folded, illegal chars stripped, ≤60 chars |
-| USB file cap warning | 700 files (community-reported head-unit limit) |
+| USB file cap warning | 700 entries (app safety budget; see below) |
 
 **How the car actually plays this:** the 2011 TSX reads MP3/WMA/AAC files from a
 **FAT32** USB flash drive plugged into the USB port, and displays the
-title/artist/album from the ID3 tags. The car's internal hard-drive audio only
-records **audio CDs ripped in-car**; you do not copy MP3s onto that HDD directly.
-So: format the USB stick as FAT32, copy the output tree onto it, plug it in.
+title/artist/album from the ID3 tags. The 2010 TSX navigation manual for the same
+CU2 navigation/audio unit lists the USB limit as **up to 700 folders or up to
+15,000 files**; the 2011 manual omits that table but documents the same
+MP3/WMA/AAC format set and the same iTunes-only AAC caveat. MusicSaver therefore
+keeps a deliberately conservative **700-entry** budget (songs + folders + other
+files) instead of claiming that 700 is the hardware's published file limit. The
+car's internal hard-drive audio only records **audio CDs ripped in-car**; you do
+not copy MP3s onto that HDD directly. Format the USB stick as FAT32, copy the
+output tree onto it, plug it in.
+
+**Lossless is not a USB option.** The unit does not play FLAC, ALAC or WAV from
+USB. The 2011 Tech Package's true high-resolution path is its **DVD-Audio / DTS
+CD** player (the Acura/ELS Surround system), not the USB port; MusicSaver does
+not author those discs, so it does not pretend that a USB FLAC file would use the
+ELS system's full resolution.
 
 ID3v2.3 is deliberate — the 2010-era Honda/Acura head units misread ID3v2.4
 UTF-8 frames, which shows up as blank or garbled metadata. Both v1 and v2 tags
@@ -112,6 +126,31 @@ units that choke on 256 kbps.
 never offers `mp3-320` or `flac`: they are measurably larger and not audibly
 better (see the next section). Edit `presets.yaml` to add or tune a preset,
 then restart.
+
+### USB flash drive vs. iPhone / iPod
+
+The 2011 TSX Tech Package has two different playback paths, so the quality
+chooser now asks which one you are preparing for. The server enforces each
+target's matrix; the UI only renders combinations that target can actually play.
+
+| | USB flash drive | iPhone / iPod (USB adapter cable) |
+|---|---|---|
+| Who decodes | the car's head unit | the iPhone; the car controls it |
+| Best audible choice | **MP3 256 kbps / 44.1 kHz** | **AAC 256 kbps / 44.1 kHz** |
+| Also playable | AAC (with the manual's iTunes caveat), WMA | MP3 |
+| Not playable / hidden | FLAC, ALAC, WAV; MP3 320 and other inaudible tiers | WMA; ALAC is playable but hidden as an inaudible size increase |
+| Sync | the app can copy the output tree to a FAT32 stick | convert, then add the files to the iPhone's Music library with Finder (macOS) or iTunes (Windows); the app cannot write to the phone |
+
+**iPhone notes.** The 2011 TSX press release lists USB connectivity for a
+compatible iPod, iPhone or USB mass-storage device, and the owner's manual
+documents the iPod/iPhone path. The phone decodes the audio, so the car's
+"only AAC recorded with iTunes is guaranteed" caveat does not apply to AAC on
+this path; MP3 also works. Modern Lightning iPhones need Apple's
+Lightning-to-30-pin adapter to use the car's 30-pin cable; USB-C iPhones need a
+USB-C-to-30-pin adapter and are not officially listed for this 2011 head unit.
+The iPhone can decode ALAC, but through this link it is not audibly better than
+AAC 256 and uses about three times the space, so ALAC is not offered. The app
+prepares the files; you perform the Finder/iTunes sync yourself.
 
 ---
 
@@ -128,14 +167,35 @@ exceeds the dynamic range of this equipment.
 | AAC (`aac`, `.m4a`) | 128, 192, **256** kbps | 44.1, 48 kHz |
 | WMA 2 (`wmav2`, `.wma`) | 128, **192** kbps | 44.1 kHz |
 
-The default is MP3 256 kbps at 44.1 kHz. `GET /api/audio/options` returns this
-matrix, the policy statement, and the list of options that are **not** offered
-with the reason for each:
+**Best audible mode.** The Convert tab's “Best audible quality for this target”
+checkbox (on by default) selects the target's highest audibly transparent
+setting in one click and disables the individual selects while it is on:
+MP3 256/44.1 for USB, AAC 256/44.1 for iPhone. Uncheck it to choose any other
+codec/bitrate/sample-rate the selected target can play; the server rejects
+target-crossing combinations such as WMA on the iPhone with HTTP 400.
+
+**Why the numbers stop here.** The TSX Tech USB decoder actually accepts MP3 up
+to 320 kbps, AAC up to 256 kbps and WMA up to 320 kbps; the iPhone can decode
+ALAC. None of those higher settings is audibly better than 256 kbps MP3/AAC on
+this equipment, and every one of them makes the file larger. They are therefore
+listed as hidden rather than offered, including in `GET /api/audio/options`.
+The 2011 model's acoustic windshield, thicker side glass and extra sound
+deadening make the cabin quieter, but the extra bits still sit below the
+road/cabin noise floor through the ELS system's USB/iPhone stereo lossy path.
+The one
+exception is the car's DVD-Audio/DTS CD player, which is a disc format the app
+does not write; USB and iPhone playback are stereo, lossy paths.
+
+`GET /api/audio/options` returns one matrix per target under `targets`, plus the
+policy statement and the list of options that are **not** offered with the
+reason for each. Add `?target=iphone` to make the iPhone matrix the top-level
+`codecs` block.
 
 - **MP3 320 kbps** — blind listening finds it identical to 256 kbps, for files
   about 25% larger.
-- **FLAC / ALAC (lossless)** — several times larger with no audible benefit over
-  256 kbps MP3/AAC in a car or on headphones.
+- **FLAC / ALAC (lossless)** — USB cannot play either; on the iPhone path ALAC
+  is several times larger with no audible benefit over 256 kbps AAC through the
+  TSX link.
 - **WAV (uncompressed)** — roughly 10× the size of the same song at 256 kbps and
   audibly no different.
 - **24-bit depth** — 16-bit already exceeds the dynamic range of the playback
@@ -147,11 +207,14 @@ with the reason for each:
 - **Mono (1 channel)** — collapses the stereo image; stereo costs nothing extra
   at these bitrates.
 
-A custom selection is validated against the same policy: `POST /api/jobs`
-accepts `codec`, `bitrate_kbps` and `sample_rate` form fields, and
-`POST /api/library/add` accepts a `quality` object with the same keys. Anything
-outside the matrix (MP3 320, lossless, >48 kHz, mono/surround) is rejected with
-HTTP 400 and an explanation rather than silently downgraded.
+A custom selection is validated against the target's matrix: `POST /api/jobs`
+accepts `target`, `codec`, `bitrate_kbps` and `sample_rate` form fields, and
+`POST /api/library/add` accepts a `quality` object with the same keys
+(`target`, `codec`, `bitrate_kbps`, `sample_rate`). Anything outside the matrix
+(MP3 320, lossless, >48 kHz, mono/surround) or unplayable on the selected
+target (WMA on iPhone, for example) is rejected with HTTP 400 and an explanation
+rather than silently downgraded. When a named `preset` is supplied together with
+an explicit `target`, the preset is checked against that target too.
 
 The advanced presets in `presets.yaml` (`mp3-320`, `flac`) still exist for
 command-line back-compat, but the quality chooser never offers them.
@@ -195,8 +258,8 @@ requests (HTTP 206), so seeking works, and the response is sent with
 when a library clean run changes the tree.
 
 Add selected rows with `POST /api/library/add` — pass `quality`
-(`{codec, bitrate_kbps, sample_rate}`) to use a custom quality instead of a
-named preset.
+(`{target, codec, bitrate_kbps, sample_rate}`) to use a custom quality instead
+of a named preset.
 
 ---
 
@@ -348,8 +411,8 @@ Duplicates are prevented in three places:
    there comes back as `duplicate` and reuses the existing file instead of writing
    another `Song (2).mp3`.
 2. **USB copy** — the car repack plans one file per song *before* applying the
-   700-file cap, and names files case-insensitively so two different songs can't
-   overwrite each other on FAT32.
+   700-entry budget, and names files case-insensitively so two different songs
+   can't overwrite each other on FAT32.
 3. **Cleanup** — the **Remove duplicate songs** button on the USB tab scans the
    drive, keeps the canonical copy of each song and deletes the extras.
 
@@ -366,16 +429,19 @@ duplicating a song or passing the limit:
    folder only when they are full, and **stops at exactly 700**.
 4. Anything parked in `.dedupe-staging` by an interrupted run is restored first,
    and stale `.part` files are cleaned up.
-5. **Every entry counts.** The 700-file ceiling is applied to the total number of
-   directory entries: songs **+ folders + any other file** (car wallpapers, notes).
-   A stick with 8 pictures and 7 Disc folders therefore tops out at **685 songs**
-   (685 + 7 + 8 = 700), so it stays inside the limit whether or not the head unit
-   counts folders.
+5. **Every entry counts.** MusicSaver applies its conservative **700-entry**
+   budget to the total number of directory entries: songs **+ folders + any
+   other file** (car wallpapers, notes). A stick with 8 pictures and 7 Disc
+   folders therefore tops out at **685 songs** (685 + 7 + 8 = 700).
 
-> **Files vs. items.** The unit's published limits are 700 files and 255 folders.
-> The app budgets the stricter reading — **songs + folders + other files ≤ 700** —
-> so Explorer can never report more than 700 files on the stick, and there is no
-> "708 items" grey area to argue about.
+> **Manual limit vs. app budget.** The 2010 TSX navigation manual for the same
+> CU2 audio/navigation unit lists up to **700 folders or 15,000 USB files**; the
+> 2011 manual documents the same formats but omits that table. MusicSaver keeps
+> a much stricter **700-entry** budget, a **255-folder** cap and **99 songs per
+> `Disc NN`** folder. Those are deliberate app layout/safety choices for cheap
+> flash and the head unit's indexer, not the manual's published ceilings. If you
+> need the full 15,000-file capacity, the transfer budget itself must change;
+> editing this paragraph alone would not do it.
 
 The same thing from the command line:
 
@@ -391,8 +457,8 @@ curl -s -N -X POST localhost:8765/api/usb/fill \
 
 ### Remembering drives between sessions
 
-The app remembers which songs are on which stick, so a playlist larger than
-700 songs can be spread over two (or more) drives without overlap.
+The app remembers which songs are on which stick, so a playlist larger than the
+app's 700-entry budget can be spread over two (or more) drives without overlap.
 
 **The guarantee.** With the switch on, a delivered song lives on **one** drive
 only — unless that drive is cleared (forgotten). Every write path honours it:
@@ -509,7 +575,7 @@ interactive docs are at <http://127.0.0.1:8765/docs>.
 
 | Area | Endpoints |
 |---|---|
-| Health / presets / quality | `GET /api/health`, `GET /api/presets`, `GET /api/audio/options` |
+| Health / presets / quality | `GET /api/health`, `GET /api/presets`, `GET /api/audio/options` (optional `?target=usb\|iphone`) |
 | Catalogue search | `GET /api/search?q=&limit=`, `GET /api/preview?src=` |
 | Local library | `GET /api/library/search?q=&root=&limit=`, `GET /api/library/preview?root=&path=`, `POST /api/library/add`, `POST /api/library/clean` |
 | Jobs | `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{job_id}`, `POST /api/jobs/{job_id}/halt`, `GET /api/jobs/{job_id}/report`, `GET /api/jobs/{job_id}/events` (SSE) |

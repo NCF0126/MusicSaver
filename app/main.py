@@ -249,19 +249,27 @@ async def presets() -> dict:
 
 
 @app.get("/api/audio/options")
-async def audio_options() -> dict:
+async def audio_options(target: str = "") -> dict:
     """Every format/bitrate/sample-rate the perceptual policy allows.
 
-    The payload also carries the ``hidden`` list: the options a conventional
-    bitrate dropdown would show (MP3 320, FLAC/WAV, 96 kHz, surround, ...) with
-    the reason each one is absent, so the UI can explain instead of offering a
-    setting that only costs disk space.
+    ``targets`` carries one matrix per playback path (USB flash drive and
+    iPhone/iPod), each with its own ``best`` audible selection.  ``hidden``
+    explains the options a conventional bitrate dropdown would show (MP3 320,
+    FLAC/WAV, 96 kHz, surround, ...) with the reason each one is absent, so the
+    UI can explain instead of offering a setting that only costs disk space.
+    Pass ``?target=iphone`` for that target's top-level matrix.
     """
-    return audio_quality.options_payload()
+    try:
+        return audio_quality.options_payload(target=target or None)
+    except audio_quality.QualityError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _custom_quality_preset(
-    codec: str, bitrate_kbps: int, sample_rate: int
+    codec: str,
+    bitrate_kbps: int,
+    sample_rate: int,
+    target: str = audio_quality.DEFAULT_TARGET_ID,
 ) -> Optional[Preset]:
     """Resolve optional custom-quality fields to a validated ``Preset``.
 
@@ -269,7 +277,8 @@ def _custom_quality_preset(
     partial selection (bitrate or sample rate without a codec) is a client
     error: silently falling back would ignore the user's choice.  Omitted knobs
     are filled from the codec's recommended bitrate and the matrix default rate
-    so choosing only a codec still produces a valid preset.
+    so choosing only a codec still produces a valid preset.  ``target`` is the
+    playback path; the matrix rejects codecs it cannot play.
     """
     codec_id = (codec or "").strip()
     if not codec_id:
@@ -292,7 +301,7 @@ def _custom_quality_preset(
         kbps = audio_quality.DEFAULT_BITRATE_KBPS
     hz = sample_rate or audio_quality.DEFAULT_SAMPLE_RATE
     try:
-        return audio_quality.build_preset(codec_id, kbps, hz)
+        return audio_quality.build_preset(codec_id, kbps, hz, target=target)
     except audio_quality.QualityError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -355,11 +364,12 @@ def _owned_index(output_root: Path) -> SongIndex:
 
 
 class LibraryQuality(BaseModel):
-    """A quality-chooser selection: codec plus optional bitrate/sample rate."""
+    """A quality-chooser selection: target plus codec/bitrate/sample rate."""
 
     codec: str = ""
     bitrate_kbps: int = 0
     sample_rate: int = 0
+    target: str = ""
 
 
 class LibraryAddRequest(BaseModel):
@@ -530,16 +540,22 @@ async def api_library_add(req: LibraryAddRequest) -> dict:
     if not req.items:
         raise HTTPException(status_code=400, detail="items must not be empty")
 
+    target_id = (
+        (req.quality.target if req.quality is not None else "") or ""
+    ).strip().lower() or audio_quality.DEFAULT_TARGET_ID
     if req.quality is not None:
         override = _custom_quality_preset(
-            req.quality.codec, req.quality.bitrate_kbps, req.quality.sample_rate
+            req.quality.codec,
+            req.quality.bitrate_kbps,
+            req.quality.sample_rate,
+            target=target_id,
         )
         if override is None:
             raise HTTPException(
                 status_code=400, detail="quality.codec is required"
             )
         preset_id = override.id
-        audio_spec = audio_quality.spec_from_preset(override)
+        audio_spec = audio_quality.spec_from_preset(override, target=target_id)
     else:
         override = None
         preset_id = (req.preset or "").strip() or DEFAULT_PRESET_ID
@@ -547,7 +563,7 @@ async def api_library_add(req: LibraryAddRequest) -> dict:
             named_preset = get_preset(preset_id)
         except KeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        audio_spec = audio_quality.spec_from_preset(named_preset)
+        audio_spec = audio_quality.spec_from_preset(named_preset, target=target_id)
 
     output_root = Path(DEFAULT_OUTPUT)
     # Indexing the library reads tags, so it runs off the event loop.
@@ -1399,6 +1415,7 @@ async def create_job(
     codec: str = Form(default=""),
     bitrate_kbps: int = Form(default=0),
     sample_rate: int = Form(default=0),
+    target: str = Form(default=""),
     enable_download: bool = Form(default=True),
     transfer_to_usb: bool = Form(default=True),
     dedupe: bool = Form(default=True),
@@ -1415,18 +1432,29 @@ async def create_job(
         raise HTTPException(status_code=400, detail=f"Could not read CSV: {exc}") from exc
 
     # The quality chooser wins when the caller picked a codec; otherwise the
-    # named preset is validated and used exactly as before.
-    override = _custom_quality_preset(codec, bitrate_kbps, sample_rate)
+    # named preset is validated and used exactly as before.  A target supplied
+    # explicitly also locks the named-preset path (the web UI always supplies
+    # one); omitting it keeps legacy CLI/API behaviour intact.
+    target_raw = (target or "").strip().lower()
+    target_id = target_raw or audio_quality.DEFAULT_TARGET_ID
+    override = _custom_quality_preset(
+        codec, bitrate_kbps, sample_rate, target=target_id
+    )
     if override is not None:
         preset_id = override.id
-        audio_spec = audio_quality.spec_from_preset(override)
+        audio_spec = audio_quality.spec_from_preset(override, target=target_id)
     else:
         try:
             named_preset = get_preset(preset)
         except KeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if target_raw:
+            try:
+                audio_quality.validate_preset_for_target(named_preset, target_id)
+            except audio_quality.QualityError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         preset_id = preset
-        audio_spec = audio_quality.spec_from_preset(named_preset)
+        audio_spec = audio_quality.spec_from_preset(named_preset, target=target_id)
 
     # Curation (curation.yaml) is one switch, all or nothing: it covers the
     # banned-artist/keyword rows dropped here AND the blocked-genre filter the

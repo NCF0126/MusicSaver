@@ -240,6 +240,32 @@ def test_quality_with_only_a_codec_uses_the_recommended_tier(
     assert job.config.preset_override.sample_rate == 44100
 
 
+def test_quality_override_can_target_an_iphone(client, job_manager, monkeypatch, tmp_path):
+    import app.main as main
+
+    manager, _started = job_manager
+    monkeypatch.setattr(main, "DEFAULT_OUTPUT", tmp_path / "output")
+
+    resp = client.post(
+        "/api/library/add",
+        json={
+            "items": [_row()],
+            "quality": {
+                "target": "iphone",
+                "codec": "aac",
+                "bitrate_kbps": 256,
+                "sample_rate": 44100,
+            },
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    job = manager.get(resp.json()["job_id"])
+    override = job.config.preset_override
+    assert override is not None and override.extension == "m4a"
+    assert job.config.audio_spec["target"] == "iphone"
+    assert resp.json()["audio"]["target"] == "iphone"
+
+
 @pytest.mark.parametrize(
     "quality, expected",
     [
@@ -248,6 +274,8 @@ def test_quality_with_only_a_codec_uses_the_recommended_tier(
         ({"codec": "wma", "bitrate_kbps": 256}, "WMA"),
         ({"codec": "wma", "sample_rate": 48000}, "not offered"),
         ({"codec": "flac"}, "Lossless"),
+        ({"codec": "wma", "target": "iphone"}, "not offered for"),
+        ({"codec": "aac", "target": "tape-deck"}, "Unknown playback target"),
         ({"bitrate_kbps": 192}, "codec is required"),
         ({}, "quality.codec is required"),
     ],

@@ -1,4 +1,4 @@
-"""Perceptually constrained audio-quality matrix.
+"""Perceptually constrained, target-aware audio-quality matrix.
 
 MusicSaver only exposes quality options a listener can actually hear on car and
 headphone playback. Every selectable format is lossy, stereo, 16-bit, at most
@@ -6,10 +6,17 @@ headphone playback. Every selectable format is lossy, stereo, 16-bit, at most
 ceilings is documented in :func:`options_payload` under ``hidden`` with a plain
 reason instead of being offered as a choice.
 
-This module is the single source of truth for the matrix: the ffmpeg codec,
-container extension, tag format, bitrate tiers, sample rates and perceptual
-ceilings live here, and :func:`build_preset` turns a selection into a car-safe
-:class:`engine.presets.Preset`.
+The 2011 TSX Tech Package has two genuinely different playback paths:
+
+* ``usb``   - the car's own decoder reads a FAT32 stick (MP3/WMA/AAC).
+* ``iphone``- the phone decodes and the car controls it over the USB adapter
+  cable; AAC is safer there because the manual's AAC guarantee is iTunes-only
+  for the car's decoder.
+
+:func:`options_payload` returns one matrix per target, each with its own
+``best`` audible selection.  :func:`build_preset` validates a selection against
+the selected target; :func:`validate_preset_for_target` does the same for the
+legacy named presets.
 """
 
 from __future__ import annotations
@@ -67,8 +74,9 @@ CODECS: Tuple[CodecOption, ...] = (
         sample_rates=(44100, 48000),
         recommended_bitrate_kbps=256,
         note=(
-            "Plays on virtually every car USB head unit. 256 kbps is the highest "
-            "MP3 tier that stays audibly transparent on this equipment."
+            "Plays on virtually every car USB head unit. The TSX Tech unit "
+            "accepts MP3 up to 320 kbps, but 256 kbps is the highest tier that "
+            "stays audibly transparent on this equipment."
         ),
     ),
     CodecOption(
@@ -81,8 +89,10 @@ CODECS: Tuple[CodecOption, ...] = (
         sample_rates=(44100, 48000),
         recommended_bitrate_kbps=256,
         note=(
-            "Reaches the same transparency as MP3 in smaller files; only pick it "
-            "if the head unit lists M4A/AAC support."
+            "Reaches the same transparency as MP3 in smaller files. On the USB "
+            "path the TSX manual only guarantees AAC encoded with iTunes, so MP3 "
+            "is the safer USB choice; on the iPhone path the phone decodes AAC "
+            "and that caveat does not apply."
         ),
         extra_ffmpeg_args=("-movflags", "+faststart"),
     ),
@@ -96,13 +106,94 @@ CODECS: Tuple[CodecOption, ...] = (
         sample_rates=(44100,),
         recommended_bitrate_kbps=192,
         note=(
-            "Legacy Windows Media Audio for older units. It tops out at 192 kbps "
-            "and 44.1 kHz, where it is already transparent for car playback."
+            "Legacy Windows Media Audio supported by the TSX USB unit. It tops "
+            "out at 192 kbps and 44.1 kHz here, where it is already transparent "
+            "for car playback."
         ),
     ),
 )
 
 _CODECS_BY_ID: Dict[str, CodecOption] = {codec.id: codec for codec in CODECS}
+
+
+@dataclass(frozen=True)
+class Target:
+    """One playback path with its own playable codecs and best audible choice.
+
+    ``best`` is deliberately the highest *audible* tier, not the highest number
+    the hardware accepts.  The car's USB decoder takes MP3 320 and the iPhone
+    can decode ALAC, but neither is audibly better than 256 kbps here; exposing
+    them would violate the project's no-inaudible-size rule.
+    """
+
+    id: str
+    label: str
+    description: str
+    codec_ids: Tuple[str, ...]
+    best_codec_id: str
+    best_bitrate_kbps: int
+    best_sample_rate: int
+    note: str
+    sync_note: str = ""
+
+    @property
+    def best(self) -> Dict[str, object]:
+        return {
+            "codec": self.best_codec_id,
+            "bitrate_kbps": self.best_bitrate_kbps,
+            "sample_rate": self.best_sample_rate,
+        }
+
+    def codecs(self) -> Tuple[CodecOption, ...]:
+        return tuple(_CODECS_BY_ID[codec_id] for codec_id in self.codec_ids)
+
+
+TARGETS: Tuple[Target, ...] = (
+    Target(
+        id="usb",
+        label="USB flash drive — 2011 TSX",
+        description="Files on a FAT32 stick, decoded by the car's head unit.",
+        codec_ids=("mp3", "aac", "wma"),
+        best_codec_id="mp3",
+        best_bitrate_kbps=256,
+        best_sample_rate=44100,
+        note=(
+            "The 2011 TSX Tech Package reads MP3, WMA and AAC from a FAT32 USB "
+            "stick. MP3 is the safest guarantee; the manual only guarantees AAC "
+            "encoded with iTunes, so test a converted AAC file before relying on "
+            "it. FLAC, ALAC and WAV cannot be played from USB."
+        ),
+        sync_note="Copy to a FAT32 USB stick; the app can do that as it converts.",
+    ),
+    Target(
+        id="iphone",
+        label="iPhone / iPod — 2011 TSX USB",
+        description="The phone decodes; the car controls it over the USB adapter cable.",
+        codec_ids=("aac", "mp3"),
+        best_codec_id="aac",
+        best_bitrate_kbps=256,
+        best_sample_rate=44100,
+        note=(
+            "AAC is the best audible choice here because the phone decodes it, "
+            "so the car's iTunes-only AAC caveat does not apply; MP3 also works. "
+            "The iPhone can decode ALAC, but through the TSX USB/analog link it "
+            "is not audibly better than AAC 256 and is about 3x larger, so it is "
+            "hidden. Apple's Music app does not play WMA. Leave the USB-copy "
+            "checkbox off unless you also want a stick: the car's USB AAC "
+            "guarantee is iTunes-only."
+        ),
+        sync_note=(
+            "Convert first, then add the files to the iPhone's Music library with "
+            "Finder (macOS) or iTunes (Windows); the app cannot write to the "
+            "phone. Connect the phone to the TSX USB adapter cable — modern "
+            "Lightning iPhones need Apple's Lightning-to-30-pin adapter; USB-C "
+            "iPhones need a USB-C-to-30-pin adapter and are not officially "
+            "listed for this 2011 head unit."
+        ),
+    ),
+)
+
+_TARGETS_BY_ID: Dict[str, Target] = {target.id: target for target in TARGETS}
 
 # Lossless containers/bit-depth/rate choices are recognised only to explain why
 # they are never offered, not to accept them.
@@ -111,14 +202,16 @@ _LOSSLESS_IDS = frozenset({"flac", "alac", "wav", "aiff", "aif", "dsd", "ape", "
 DEFAULT_CODEC_ID = "mp3"
 DEFAULT_BITRATE_KBPS = 256
 DEFAULT_SAMPLE_RATE = 44100
+DEFAULT_TARGET_ID = "usb"
 
 #: Human-readable reasons for every quality knob that is deliberately absent.
 HIDDEN_OPTIONS: Tuple[Dict[str, str], ...] = (
     {
         "option": "MP3 320 kbps",
         "reason": (
-            "320 kbps MP3 sounds identical to 256 kbps in blind listening tests and "
-            "only makes files about 25% larger."
+            "The TSX Tech USB unit accepts 320 kbps MP3, but it sounds identical "
+            "to 256 kbps in blind listening tests and only makes files about 25% "
+            "larger."
         ),
     },
     {
@@ -138,8 +231,9 @@ HIDDEN_OPTIONS: Tuple[Dict[str, str], ...] = (
     {
         "option": "ALAC (lossless)",
         "reason": (
-            "Apple lossless is as bulky as FLAC and inaudible versus 256 kbps AAC; "
-            "the head unit does not need it either."
+            "The USB target cannot play ALAC at all. Even on the iPhone path it "
+            "is not audibly better than AAC 256 through the TSX USB/analog link "
+            "and uses about 3x the space."
         ),
     },
     {
@@ -171,6 +265,50 @@ HIDDEN_OPTIONS: Tuple[Dict[str, str], ...] = (
         ),
     },
 )
+
+
+_IPHONE_HIDDEN: Tuple[Dict[str, str], ...] = (
+    {
+        "option": "ALAC (lossless)",
+        "reason": (
+            "The iPhone can decode ALAC, but through the TSX USB/analog link it "
+            "is not audibly different from AAC 256 and uses about 3x the space."
+        ),
+    },
+    {
+        "option": "WMA",
+        "reason": (
+            "Apple's Music app does not play WMA; on the iPhone target use AAC, "
+            "which is the phone-decoded best, or MP3."
+        ),
+    },
+)
+
+
+def _hidden_for_target(target: Target) -> List[Dict[str, str]]:
+    """Options absent from one target's matrix, with a target-specific reason."""
+    if target.id == "usb":
+        return [dict(item) for item in HIDDEN_OPTIONS]
+    # Keep every global omission except ALAC (replaced with the iPhone reason)
+    # and add the formats this target cannot play at all.
+    hidden = [
+        dict(item)
+        for item in HIDDEN_OPTIONS
+        if item["option"] != "ALAC (lossless)"
+    ]
+    hidden.extend(dict(item) for item in _IPHONE_HIDDEN)
+    return hidden
+
+
+def _require_target(target: object) -> Target:
+    key = target.strip().lower() if isinstance(target, str) else ""
+    found = _TARGETS_BY_ID.get(key)
+    if found is not None:
+        return found
+    raise QualityError(
+        f"Unknown playback target {target!r}; targets are "
+        f"{sorted(_TARGETS_BY_ID)}."
+    )
 
 
 def _approx_mb_per_min(bitrate_kbps: Optional[int]) -> Optional[float]:
@@ -269,18 +407,26 @@ def build_preset(
     bitrate_kbps: int,
     sample_rate: int,
     channels: int = MAX_CHANNELS,
+    target: str = DEFAULT_TARGET_ID,
 ) -> "Preset":
     """Validate a user selection and return a car-safe :class:`Preset`.
 
     Raises :class:`QualityError` for anything the perceptual policy hides: MP3
     above 256 kbps, WMA above 192 kbps, lossless/hi-res formats, sample rates
-    above 48 kHz, and mono or surround channel counts.
+    above 48 kHz, and mono or surround channel counts. It also rejects codecs
+    the selected playback target cannot play at all (for example WMA on iPhone).
     """
     # Imported lazily: engine.presets imports this module at import time, so a
     # module-level import here would create a cycle.
     from .presets import Preset
 
+    target_obj = _require_target(target)
     codec = _require_codec(codec_id)
+    if codec.id not in target_obj.codec_ids:
+        raise QualityError(
+            f"{codec.label} is not offered for {target_obj.label}; choose one "
+            f"of {sorted(target_obj.codec_ids)}."
+        )
     kbps = _require_bitrate(codec, bitrate_kbps)
     hz = _require_sample_rate(codec, sample_rate)
     _require_channels(channels)
@@ -299,6 +445,34 @@ def build_preset(
         max_files_warn=700,
         extra_ffmpeg_args=list(codec.extra_ffmpeg_args),
     )
+
+
+def validate_preset_for_target(
+    preset: "Preset", target: str = DEFAULT_TARGET_ID
+) -> Target:
+    """Validate a named/legacy preset against the selected target matrix.
+
+    Used for the API's named-preset path (``preset=acura-tsx-2011``) so a
+    client cannot slip FLAC, 320 kbps MP3 or WMA onto the iPhone target.
+    """
+    target_obj = _require_target(target)
+    codec = _codec_for_preset(preset)
+    if codec is None:
+        raise QualityError(
+            f"Preset {preset.name!r} is not one of the offered lossy formats; "
+            f"choose codec {sorted(_CODECS_BY_ID)} instead."
+        )
+    if codec.id not in target_obj.codec_ids:
+        raise QualityError(
+            f"{codec.label} is not offered for {target_obj.label}; choose one "
+            f"of {sorted(target_obj.codec_ids)}."
+        )
+    kbps = _parse_bitrate_kbps(preset.bitrate)
+    if kbps is not None:
+        _require_bitrate(codec, kbps)
+    _require_sample_rate(codec, preset.sample_rate)
+    _require_channels(preset.channels)
+    return target_obj
 
 
 def _parse_bitrate_kbps(value: Optional[str]) -> Optional[int]:
@@ -321,11 +495,11 @@ def _codec_for_preset(preset: "Preset") -> Optional[CodecOption]:
     return None
 
 
-def spec_from_preset(preset: "Preset") -> dict:
+def spec_from_preset(preset: "Preset", target: Optional[str] = None) -> dict:
     """Summarise a preset as a flat quality spec (used by jobs/UI output)."""
     kbps = _parse_bitrate_kbps(preset.bitrate)
     codec = _codec_for_preset(preset)
-    return {
+    spec = {
         "codec": preset.codec,
         "label": codec.label if codec is not None else preset.name,
         "extension": preset.extension,
@@ -336,43 +510,70 @@ def spec_from_preset(preset: "Preset") -> dict:
         "tag_format": preset.tag_format,
         "approx_mb_per_min": _approx_mb_per_min(kbps),
     }
+    if target is not None:
+        spec["target"] = target
+    return spec
 
 
-def options_payload() -> dict:
+def _codec_payload(codec: CodecOption) -> dict:
+    recommended = codec.recommended_bitrate_kbps
+    return {
+        "id": codec.id,
+        "label": codec.label,
+        "extension": codec.extension,
+        "ffmpeg_codec": codec.ffmpeg_codec,
+        "tag_format": codec.tag_format,
+        "bitrates": [
+            {
+                "kbps": kbps,
+                "label": (
+                    f"{kbps} kbps (recommended)"
+                    if kbps == recommended
+                    else f"{kbps} kbps"
+                ),
+            }
+            for kbps in codec.bitrates
+        ],
+        "sample_rates": list(codec.sample_rates),
+        "channels": MAX_CHANNELS,
+        "recommended_bitrate_kbps": recommended,
+        "approx_mb_per_min": _approx_mb_per_min(recommended),
+        "note": codec.note,
+    }
+
+
+def _target_payload(target: Target) -> dict:
+    return {
+        "id": target.id,
+        "label": target.label,
+        "description": target.description,
+        "best": target.best,
+        "note": target.note,
+        "sync_note": target.sync_note,
+        "codecs": [_codec_payload(codec) for codec in target.codecs()],
+        "hidden": _hidden_for_target(target),
+    }
+
+
+def options_payload(target: Optional[str] = None) -> dict:
     """Return the complete quality chooser payload for the web UI.
 
-    ``codecs`` holds only perceptually justified choices; ``hidden`` explains
-    every option that is intentionally absent so the UI can show *why* instead
-    of offering a size-only or inaudible setting.
+    ``targets`` carries one matrix per playback path, each with its own
+    ``best`` audible selection.  The top-level ``codecs``/``hidden`` mirror the
+    selected target (USB by default) for older clients, while the web UI reads
+    the per-target entries and switches without a round trip.
+
+    Every codec is perceptually justified; ``hidden`` explains each option that
+    is intentionally absent so the UI can show *why* instead of offering a
+    size-only or inaudible setting.
     """
-    codecs: List[dict] = []
-    for codec in CODECS:
-        recommended = codec.recommended_bitrate_kbps
-        codecs.append(
-            {
-                "id": codec.id,
-                "label": codec.label,
-                "extension": codec.extension,
-                "ffmpeg_codec": codec.ffmpeg_codec,
-                "tag_format": codec.tag_format,
-                "bitrates": [
-                    {
-                        "kbps": kbps,
-                        "label": (
-                            f"{kbps} kbps (recommended)"
-                            if kbps == recommended
-                            else f"{kbps} kbps"
-                        ),
-                    }
-                    for kbps in codec.bitrates
-                ],
-                "sample_rates": list(codec.sample_rates),
-                "channels": MAX_CHANNELS,
-                "recommended_bitrate_kbps": recommended,
-                "approx_mb_per_min": _approx_mb_per_min(recommended),
-                "note": codec.note,
-            }
-        )
+    selected_target = (
+        _require_target(target) if target is not None else _TARGETS_BY_ID[DEFAULT_TARGET_ID]
+    )
+    target_payloads = [_target_payload(item) for item in TARGETS]
+    selected_payload = next(
+        item for item in target_payloads if item["id"] == selected_target.id
+    )
 
     return {
         "default": {
@@ -380,7 +581,9 @@ def options_payload() -> dict:
             "bitrate_kbps": DEFAULT_BITRATE_KBPS,
             "sample_rate": DEFAULT_SAMPLE_RATE,
         },
-        "codecs": codecs,
+        "default_target": DEFAULT_TARGET_ID,
+        "codecs": selected_payload["codecs"],
+        "targets": target_payloads,
         "sample_rates": [
             {
                 "hz": 44100,
@@ -402,10 +605,11 @@ def options_payload() -> dict:
             "max_channels": MAX_CHANNELS,
             "statement": (
                 "Every offered option is lossy, 16-bit, stereo and capped at "
-                "48 kHz, 256 kbps for MP3/AAC and 192 kbps for WMA. Listening "
-                "tests show no audible benefit above these ceilings, so higher "
-                "settings would only increase file size."
+                "48 kHz, 256 kbps for MP3/AAC and 192 kbps for WMA. The TSX Tech "
+                "unit accepts MP3 up to 320 kbps and the iPhone can decode ALAC, "
+                "but listening tests show no audible benefit above 256 kbps, so "
+                "those settings are hidden instead of offered."
             ),
         },
-        "hidden": [dict(item) for item in HIDDEN_OPTIONS],
+        "hidden": selected_payload["hidden"],
     }

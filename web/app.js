@@ -9,6 +9,10 @@ let jobPillTab = "convert";
 // /api/audio/options, which only lists perceptually justified options.
 let QUALITY_OPTIONS = null;
 let QUALITY_SELECTION = { codec: "", bitrate_kbps: 0, sample_rate: 0 };
+// Playback path and the "best audible" lock. The server sends one matrix per
+// target; the UI never invents a format or an incompatible combination.
+let QUALITY_TARGET = "usb";
+let QUALITY_MAX = true;
 
 // Search tab state.
 let SEARCH_MODE = "catalogue";
@@ -82,9 +86,11 @@ async function init() {
   }
 
   await loadQualityOptions();
+  $("qualityTarget").addEventListener("change", onQualityTargetChange);
   $("qualityFormat").addEventListener("change", onQualityFormatChange);
   $("qualityBitrate").addEventListener("change", onQualityBitrateChange);
   $("qualitySampleRate").addEventListener("change", onQualitySampleRateChange);
+  $("qualityMax").addEventListener("change", onQualityMaxChange);
 
   // Tab navigation
   for (const tab of document.querySelectorAll(".tab")) {
@@ -903,9 +909,37 @@ function setQualityStatus(text) {
   el.textContent = text || "";
 }
 
+function qualityTargets() {
+  const targets = (QUALITY_OPTIONS && QUALITY_OPTIONS.targets) || [];
+  if (targets.length) return targets;
+  // Backward-compatible fallback: a server that only returns one matrix.
+  if (QUALITY_OPTIONS && Array.isArray(QUALITY_OPTIONS.codecs)) {
+    return [{
+      id: "usb",
+      label: "USB flash drive — 2011 TSX",
+      description: "Files on a FAT32 stick, decoded by the car.",
+      best: QUALITY_OPTIONS.default || {},
+      note: "",
+      sync_note: "",
+      codecs: QUALITY_OPTIONS.codecs,
+      hidden: QUALITY_OPTIONS.hidden || [],
+    }];
+  }
+  return [];
+}
+
+function qualityTargetMeta() {
+  const targets = qualityTargets();
+  return targets.find((target) => target.id === QUALITY_TARGET) || targets[0] || null;
+}
+
+function qualityCodecs() {
+  const target = qualityTargetMeta();
+  return (target && target.codecs) || (QUALITY_OPTIONS && QUALITY_OPTIONS.codecs) || [];
+}
+
 function qualityCodec() {
-  if (!QUALITY_OPTIONS) return null;
-  return QUALITY_OPTIONS.codecs.find((codec) => codec.id === QUALITY_SELECTION.codec) || null;
+  return qualityCodecs().find((codec) => codec.id === QUALITY_SELECTION.codec) || null;
 }
 
 function qualitySampleRateMeta(hz) {
@@ -917,10 +951,34 @@ function qualitySampleRateMeta(hz) {
 
 function qualityPayload() {
   return {
+    target: QUALITY_TARGET,
     codec: QUALITY_SELECTION.codec,
     bitrate_kbps: Number(QUALITY_SELECTION.bitrate_kbps) || 0,
     sample_rate: Number(QUALITY_SELECTION.sample_rate) || 0,
   };
+}
+
+/**
+ * The target's one-click "best audible" selection. It is the highest tier the
+ * target can play that still has a human-distinguishable benefit; the server's
+ * hidden list explains why the hardware's numeric maximum (MP3 320, ALAC) is
+ * deliberately not offered.
+ */
+function applyTargetBest() {
+  const target = qualityTargetMeta();
+  const best = target && target.best;
+  if (!best) return;
+  const codecs = qualityCodecs();
+  if (best.codec && codecs.some((codec) => codec.id === best.codec)) {
+    QUALITY_SELECTION.codec = best.codec;
+  }
+  if (best.bitrate_kbps) {
+    QUALITY_SELECTION.bitrate_kbps = Number(best.bitrate_kbps) || 0;
+  }
+  if (best.sample_rate) {
+    QUALITY_SELECTION.sample_rate = Number(best.sample_rate) || 0;
+  }
+  reconcileQualitySelection();
 }
 
 function addOption(select, value, label) {
@@ -950,6 +1008,11 @@ function sampleRateChoices(codec) {
  * an invalid pairing is corrected before it is ever rendered.
  */
 function reconcileQualitySelection() {
+  const codecs = qualityCodecs();
+  if (!codecs.length) return;
+  if (!codecs.some((codec) => codec.id === QUALITY_SELECTION.codec)) {
+    QUALITY_SELECTION.codec = codecs[0].id;
+  }
   const codec = qualityCodec();
   if (!codec) return;
   const bitrates = bitrateChoices(codec).map((tier) => Number(tier.kbps));
@@ -958,7 +1021,9 @@ function reconcileQualitySelection() {
       || bitrates[bitrates.length - 1] || 0;
   }
   const rates = sampleRateChoices(codec).map((rate) => rate.hz);
-  const fallback = Number((QUALITY_OPTIONS.default || {}).sample_rate) || 0;
+  const targetBest = (qualityTargetMeta() || {}).best || {};
+  const fallback = Number(targetBest.sample_rate)
+    || Number((QUALITY_OPTIONS.default || {}).sample_rate) || 0;
   if (!rates.includes(Number(QUALITY_SELECTION.sample_rate))) {
     QUALITY_SELECTION.sample_rate = rates.includes(fallback) ? fallback : rates[0];
   }
@@ -970,11 +1035,39 @@ function renderQualityOptions() {
   const rateSelect = $("qualitySampleRate");
   if (!formatSelect || !bitrateSelect || !rateSelect) return;
 
-  const choices = (QUALITY_OPTIONS && QUALITY_OPTIONS.codecs) || [];
+  const targets = qualityTargets();
+  const targetSelect = $("qualityTarget");
+  if (targetSelect) {
+    targetSelect.innerHTML = "";
+    for (const target of targets) addOption(targetSelect, target.id, target.label);
+    if (!targets.some((target) => target.id === QUALITY_TARGET) && targets.length) {
+      QUALITY_TARGET = targets[0].id;
+    }
+    targetSelect.value = QUALITY_TARGET;
+    targetSelect.disabled = !targets.length;
+  }
+
+  const target = qualityTargetMeta();
+  const targetHint = $("qualityTargetHint");
+  if (targetHint) targetHint.textContent = target ? target.description || "" : "";
+  const targetNote = $("qualityTargetNote");
+  if (targetNote) targetNote.textContent = target ? target.note || "" : "";
+  const syncNote = $("qualitySyncNote");
+  if (syncNote) {
+    syncNote.hidden = !(target && target.sync_note);
+    syncNote.textContent = target ? target.sync_note || "" : "";
+  }
+
+  const maxToggle = $("qualityMax");
+  if (maxToggle) maxToggle.checked = QUALITY_MAX;
+  if (QUALITY_MAX) applyTargetBest();
+  else reconcileQualitySelection();
+
+  const choices = qualityCodecs();
   formatSelect.innerHTML = "";
   for (const codec of choices) addOption(formatSelect, codec.id, codec.label);
   formatSelect.value = QUALITY_SELECTION.codec;
-  formatSelect.disabled = !choices.length;
+  formatSelect.disabled = QUALITY_MAX || !choices.length;
 
   const codec = qualityCodec();
   bitrateSelect.innerHTML = "";
@@ -982,14 +1075,14 @@ function renderQualityOptions() {
   if (!codec) {
     bitrateSelect.disabled = true;
     rateSelect.disabled = true;
+    updateQualityPresentation();
     return;
   }
-  reconcileQualitySelection();
 
   const tiers = bitrateChoices(codec);
   const rates = sampleRateChoices(codec);
-  bitrateSelect.disabled = !tiers.length;
-  rateSelect.disabled = !rates.length;
+  bitrateSelect.disabled = QUALITY_MAX || !tiers.length;
+  rateSelect.disabled = QUALITY_MAX || !rates.length;
 
   for (const tier of tiers) {
     addOption(bitrateSelect, tier.kbps, tier.label || `${tier.kbps} kbps`);
@@ -1007,20 +1100,23 @@ function renderQualityOptions() {
 function updateQualityPresentation() {
   const codec = qualityCodec();
   if (!codec) return;
+  const target = qualityTargetMeta();
   const kbps = Number(QUALITY_SELECTION.bitrate_kbps) || 0;
   const rate = qualitySampleRateMeta(QUALITY_SELECTION.sample_rate);
   const rateLabel = rate ? rate.label : `${QUALITY_SELECTION.sample_rate} Hz`;
   // 4 minutes at a constant bitrate; 1 kbps for 4 min is 0.03 MB.
   const mb = (kbps * 4 * 60) / 8 / 1000;
+  const prefix = target ? `${target.label} · ` : "";
   $("qualitySummary").textContent =
-    `${codec.label} · ${kbps} kbps · ${rateLabel} · stereo · ` +
+    `${prefix}${codec.label} · ${kbps} kbps · ${rateLabel} · stereo · ` +
     `≈${mb.toFixed(1)} MB per 4-minute song`;
   $("qualityFormatHint").textContent = codec.note || "";
   $("qualitySampleRateHint").textContent = rate ? rate.note || "" : "";
 
   const policy = (QUALITY_OPTIONS && QUALITY_OPTIONS.policy) || {};
   $("qualityPolicyNote").textContent =
-    "Higher settings are hidden because they are inaudible and only enlarge files. " +
+    "Only the selected target's playable options are shown; incompatible " +
+    "combinations are locked out. " +
     (policy.statement || "");
   renderHiddenQualityOptions();
 }
@@ -1034,7 +1130,10 @@ function renderHiddenQualityOptions() {
   const details = $("qualityHidden");
   const list = $("qualityHiddenList");
   if (!details || !list) return;
-  const hidden = (QUALITY_OPTIONS && QUALITY_OPTIONS.hidden) || [];
+  const target = qualityTargetMeta();
+  const hidden = (target && target.hidden)
+    || (QUALITY_OPTIONS && QUALITY_OPTIONS.hidden)
+    || [];
   list.innerHTML = "";
   details.hidden = !hidden.length;
   for (const item of hidden) {
@@ -1064,27 +1163,43 @@ function onQualitySampleRateChange() {
   updateQualityPresentation();
 }
 
+function onQualityTargetChange() {
+  QUALITY_TARGET = $("qualityTarget").value;
+  if (QUALITY_MAX) applyTargetBest();
+  else reconcileQualitySelection();
+  renderQualityOptions();
+}
+
+function onQualityMaxChange() {
+  QUALITY_MAX = $("qualityMax").checked;
+  if (QUALITY_MAX) applyTargetBest();
+  renderQualityOptions();
+}
+
 async function loadQualityOptions() {
   setQualityStatus("Loading audio quality options...");
   try {
     const resp = await fetch("/api/audio/options");
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || !Array.isArray(data.codecs) || !data.codecs.length) {
+    const hasTargets = Array.isArray(data.targets) && data.targets.length;
+    const hasCodecs = Array.isArray(data.codecs) && data.codecs.length;
+    if (!resp.ok || (!hasTargets && !hasCodecs)) {
       const detail = data && data.detail;
       throw new Error(
         typeof detail === "string" ? detail : `HTTP ${resp.status}`
       );
     }
     QUALITY_OPTIONS = data;
-    const defaults = data.default || {};
+    QUALITY_TARGET = data.default_target
+      || (hasTargets ? data.targets[0].id : "usb");
+    QUALITY_MAX = true;
+    const target = qualityTargetMeta();
+    const defaults = (target && target.best) || data.default || {};
     QUALITY_SELECTION = {
-      codec: defaults.codec || data.codecs[0].id,
+      codec: defaults.codec || (qualityCodecs()[0] || {}).id || "",
       bitrate_kbps: Number(defaults.bitrate_kbps) || 0,
       sample_rate: Number(defaults.sample_rate) || 0,
     };
-    if (!data.codecs.some((codec) => codec.id === QUALITY_SELECTION.codec)) {
-      QUALITY_SELECTION.codec = data.codecs[0].id;
-    }
     reconcileQualitySelection();
     renderQualityOptions();
     setQualityStatus("");
@@ -1352,6 +1467,7 @@ async function startJob() {
   const quality = qualityPayload();
   fd.append("source_dir", $("sourceDir").value.trim());
   fd.append("output_dir", $("outputDir").value.trim());
+  fd.append("target", quality.target);
   fd.append("codec", quality.codec);
   fd.append("bitrate_kbps", String(quality.bitrate_kbps));
   fd.append("sample_rate", String(quality.sample_rate));

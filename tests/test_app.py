@@ -223,6 +223,86 @@ def test_audio_options_offer_only_audible_choices(client):
     assert all(item["reason"].strip() for item in body["hidden"])
 
 
+def test_audio_options_expose_one_matrix_per_target(client):
+    body = client.get("/api/audio/options").json()
+    assert body["default_target"] == "usb"
+    targets = {target["id"]: target for target in body["targets"]}
+    assert set(targets) == {"usb", "iphone"}
+    assert targets["usb"]["best"] == {
+        "codec": "mp3",
+        "bitrate_kbps": 256,
+        "sample_rate": 44100,
+    }
+    assert targets["iphone"]["best"] == {
+        "codec": "aac",
+        "bitrate_kbps": 256,
+        "sample_rate": 44100,
+    }
+    assert {codec["id"] for codec in targets["usb"]["codecs"]} == {"mp3", "aac", "wma"}
+    assert {codec["id"] for codec in targets["iphone"]["codecs"]} == {"aac", "mp3"}
+
+    iphone = client.get("/api/audio/options?target=iphone").json()
+    assert {codec["id"] for codec in iphone["codecs"]} == {"aac", "mp3"}
+    assert any(item["option"] == "WMA" for item in iphone["hidden"])
+
+    bad = client.get("/api/audio/options?target=tape-deck")
+    assert bad.status_code == 400
+    assert "Unknown playback target" in bad.json()["detail"]
+
+
+def test_job_accepts_an_iphone_target_selection(client, monkeypatch):
+    resp, manager, started = _post_job(
+        client,
+        monkeypatch,
+        b"name,artist\nSong,Artist\n",
+        {
+            "target": "iphone",
+            "codec": "aac",
+            "bitrate_kbps": "256",
+            "sample_rate": "44100",
+            "source_dir": "",
+            "output_dir": "",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    job = manager.get(body["job_id"])
+    assert job.config.preset_override.extension == "m4a"
+    assert job.config.audio_spec["target"] == "iphone"
+    assert body["audio"]["target"] == "iphone"
+
+
+def test_job_rejects_a_codec_the_target_cannot_play(client, monkeypatch):
+    resp, manager, started = _post_job(
+        client,
+        monkeypatch,
+        b"name,artist\nSong,Artist\n",
+        {
+            "target": "iphone",
+            "codec": "wma",
+            "bitrate_kbps": "192",
+            "sample_rate": "44100",
+        },
+    )
+    assert resp.status_code == 400, resp.text
+    assert "not offered for" in resp.json()["detail"]
+    assert started == []
+    assert manager.jobs == {}
+
+
+def test_job_checks_a_named_preset_against_the_supplied_target(client, monkeypatch):
+    resp, manager, started = _post_job(
+        client,
+        monkeypatch,
+        b"name,artist\nSong,Artist\n",
+        {"target": "iphone", "preset": "wma-192"},
+    )
+    assert resp.status_code == 400, resp.text
+    assert "not offered for" in resp.json()["detail"]
+    assert started == []
+    assert manager.jobs == {}
+
+
 def test_job_rejects_a_hidden_quality_combo(client, monkeypatch):
     resp, manager, started = _post_job(
         client,

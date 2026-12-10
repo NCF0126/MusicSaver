@@ -13,13 +13,16 @@ from engine.audio_quality import (
     DEFAULT_BITRATE_KBPS,
     DEFAULT_CODEC_ID,
     DEFAULT_SAMPLE_RATE,
+    DEFAULT_TARGET_ID,
     MAX_BIT_DEPTH,
     MAX_CHANNELS,
     MAX_SAMPLE_RATE,
     QualityError,
+    TARGETS,
     build_preset,
     options_payload,
     spec_from_preset,
+    validate_preset_for_target,
 )
 from engine.presets import get_preset
 
@@ -237,3 +240,83 @@ def test_spec_from_legacy_preset_is_reported_but_not_offered():
     aac = spec_from_preset(get_preset("aac-256"))
     assert aac["label"] == "AAC (M4A)"
     assert aac["tag_format"] == "mp4"
+
+
+# ---------------------------------------------------------------------------
+# Playback targets: USB flash drive vs iPhone/iPod
+# ---------------------------------------------------------------------------
+
+
+def test_targets_are_usb_and_iphone_with_audible_best_picks():
+    assert [target.id for target in TARGETS] == ["usb", "iphone"]
+    payload = options_payload()
+    assert payload["default_target"] == DEFAULT_TARGET_ID == "usb"
+    by_id = {target["id"]: target for target in payload["targets"]}
+    assert by_id["usb"]["best"] == {
+        "codec": "mp3",
+        "bitrate_kbps": 256,
+        "sample_rate": 44100,
+    }
+    assert by_id["iphone"]["best"] == {
+        "codec": "aac",
+        "bitrate_kbps": 256,
+        "sample_rate": 44100,
+    }
+    assert {codec["id"] for codec in by_id["usb"]["codecs"]} == {"mp3", "aac", "wma"}
+    assert {codec["id"] for codec in by_id["iphone"]["codecs"]} == {"aac", "mp3"}
+
+
+def test_iphone_matrix_hides_wma_and_alac_with_iphone_reasons():
+    iphone = next(
+        target for target in options_payload()["targets"] if target["id"] == "iphone"
+    )
+    hidden = {item["option"]: item["reason"] for item in iphone["hidden"]}
+    assert "WMA" in hidden and "Apple" in hidden["WMA"]
+    assert "ALAC (lossless)" in hidden
+    assert "iPhone" in hidden["ALAC (lossless)"] or "3x" in hidden["ALAC (lossless)"]
+    # MP3 320 remains hidden on both targets; the USB matrix does not offer it.
+    assert "MP3 320 kbps" in hidden
+    for codec in iphone["codecs"]:
+        assert all(tier["kbps"] <= 256 for tier in codec["bitrates"])
+
+
+def test_options_payload_can_be_filtered_by_target():
+    iphone = options_payload("iphone")
+    assert [codec["id"] for codec in iphone["codecs"]] == ["aac", "mp3"]
+    assert iphone["hidden"]  # the iPhone-specific list is returned
+    with pytest.raises(QualityError, match="Unknown playback target"):
+        options_payload("carrier-pigeon")
+
+
+def test_build_preset_rejects_codecs_the_target_cannot_play():
+    with pytest.raises(QualityError, match="not offered for"):
+        build_preset("wma", 192, 44100, target="iphone")
+    # Both codecs the iPhone path can play are accepted.
+    iphone_aac = build_preset("aac", 256, 44100, target="iphone")
+    assert iphone_aac.extension == "m4a"
+    assert iphone_aac.bitrate == "256k"
+    iphone_mp3 = build_preset("mp3", 256, 44100, target="iphone")
+    assert iphone_mp3.extension == "mp3"
+
+
+def test_build_preset_unknown_target_is_explained():
+    with pytest.raises(QualityError, match="Unknown playback target"):
+        build_preset("mp3", 256, 44100, target="tape-deck")
+
+
+def test_validate_preset_for_target_guards_the_named_preset_path():
+    validate_preset_for_target(get_preset("acura-tsx-2011"), "usb")
+    validate_preset_for_target(get_preset("acura-tsx-2011"), "iphone")
+    validate_preset_for_target(get_preset("acura-tsx-2011-safe"), "iphone")
+    with pytest.raises(QualityError, match="not offered for"):
+        validate_preset_for_target(get_preset("wma-192"), "iphone")
+    with pytest.raises(QualityError, match="not one of the offered"):
+        validate_preset_for_target(get_preset("flac"), "usb")
+    with pytest.raises(QualityError, match="256"):
+        validate_preset_for_target(get_preset("mp3-320"), "usb")
+
+
+def test_spec_from_preset_can_carry_the_target():
+    spec = spec_from_preset(get_preset("acura-tsx-2011"), target="usb")
+    assert spec["target"] == "usb"
+    assert spec_from_preset(get_preset("acura-tsx-2011")).get("target") is None
