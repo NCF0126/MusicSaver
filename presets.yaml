@@ -3,10 +3,10 @@
 # Edit freely; restart the app to pick up changes.
 
 acura-tsx-2011:
-  name: 2011 Acura TSX (USB, MP3 320)
+  name: 2011 Acura TSX (USB, MP3 256)
   extension: mp3
   codec: libmp3lame
-  bitrate: 320k
+  bitrate: 256k            # perceptual ceiling from engine/audio_quality.py
   sample_rate: 44100
   channels: 2
   tag_format: id3          # ID3v2.3 + ID3v1.1 (safe for the head unit)
@@ -15,6 +15,8 @@ acura-tsx-2011:
   max_files_warn: 700      # community-reported head-unit file cap; warning only
   extra_ffmpeg_args: []
 
+# Legacy CLI preset kept for back-compat only; the quality chooser never offers
+# 320 kbps because it is inaudibly better than 256 kbps.
 mp3-320:
   name: MP3 320 kbps
   extension: mp3

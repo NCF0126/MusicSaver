@@ -84,4 +84,6 @@ def test_low_bitrate_mp3_is_reencoded_to_target(wav_file, tmp_path):
     audio = next(s for s in info["streams"] if s["codec_type"] == "audio")
     assert int(audio["sample_rate"]) == 44100
     assert int(audio["channels"]) == 2
-    assert int(float(info["format"]["bit_rate"])) >= 300_000
+    # 256 kbps CBR: the perceptual ceiling from engine/audio_quality.py.
+    assert int(float(info["format"]["bit_rate"])) >= 250_000
+    assert int(float(audio["bit_rate"])) == 256_000
