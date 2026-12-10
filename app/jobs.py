@@ -322,14 +322,13 @@ class JobManager:
 
             was_halted = job.status == "halted"
             report_paths = write_report(job.results, output_root)
-            if not was_halted:
-                job.status = "completed"
-            job.finished_at = time.time()
 
             # Only files this job actually wrote belong in VLC's library: a
             # duplicate or skipped row already has its own entry (or is already
             # there), and re-adding it would be wrong.  The refresh is best
-            # effort and never changes the job's outcome.
+            # effort and never changes the job's outcome.  Keep the job
+            # "running" until it is recorded so a status poll cannot observe
+            # "completed" with `vlc` still unset.
             written_paths = [
                 result.output_path
                 for result in job.results
@@ -344,6 +343,9 @@ class JobManager:
                     "reason": f"{type(exc).__name__}: {exc}",
                 }
 
+            if not was_halted:
+                job.status = "completed"
+            job.finished_at = time.time()
             warning = None
             if preset.max_files_warn:
                 file_count = sum(1 for p in output_root.rglob("*") if p.is_file())

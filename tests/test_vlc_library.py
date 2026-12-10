@@ -233,3 +233,60 @@ def test_job_completion_reports_the_vlc_refresh(client, wav_file, tmp_path, monk
     assert status.get("status") == "completed", status
     assert status["vlc"] == {"updated": True, "added": 1, "reason": "test"}
     assert calls == [[status["results"][0]["output_path"]]]
+
+
+def test_job_status_stays_running_until_vlc_is_recorded(
+    client, wav_file, tmp_path, monkeypatch
+):
+    import shutil
+    import threading
+    import time
+
+    import app.jobs as jobs
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocking_refresh(paths):
+        entered.set()
+        release.wait(5)
+        return {"updated": True, "added": len(paths), "reason": "test"}
+
+    monkeypatch.setattr(jobs, "refresh_vlc_library", blocking_refresh)
+
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    shutil.copy(wav_file, lib / "Artist - Song.wav")
+    resp = client.post(
+        "/api/jobs",
+        files={
+            "csv": (
+                "x.csv",
+                b"name,artist,album,track number\nSong,Artist,Album,1\n",
+                "text/csv",
+            )
+        },
+        data={
+            "source_dir": str(lib),
+            "output_dir": str(tmp_path / "out"),
+            "preset": "acura-tsx-2011",
+            "enable_download": "false",
+            "transfer_to_usb": "false",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    job_id = resp.json()["job_id"]
+
+    assert entered.wait(5), "the job never reached the VLC refresh"
+    status = client.get(f"/api/jobs/{job_id}").json()
+    assert status["status"] == "running", status
+    assert status["vlc"] is None
+
+    release.set()
+    for _ in range(150):
+        status = client.get(f"/api/jobs/{job_id}").json()
+        if status["status"] in ("completed", "failed"):
+            break
+        time.sleep(0.1)
+    assert status["status"] == "completed", status
+    assert status["vlc"] == {"updated": True, "added": 1, "reason": "test"}
