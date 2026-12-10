@@ -9,12 +9,13 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set
 
+from engine import library
 from engine.dedupe import SongIndex
 from engine.enrich import MetadataLookup, genre_blocked
 from engine.models import Track, TrackResult
 from engine.organizer import relative_path, write_report
 from engine.pipeline import process_track
-from engine.presets import get_preset
+from engine.presets import Preset, get_preset
 from engine.resolver import Resolver
 from engine.transfer import (
     MAX_FILES,
@@ -58,6 +59,12 @@ class JobConfig:
     blocked_genres: List[str] = field(default_factory=list)
     # How many rows the playlist curation rules removed before the job started.
     curated_out: int = 0
+    # A quality selection built by engine.audio_quality.build_preset (codec,
+    # bitrate, sample rate). When set it wins over preset_id, which only names
+    # the fallback so the job is still self-describing.
+    preset_override: Optional[Preset] = None
+    # Flat summary of the quality actually used, reported to the UI verbatim.
+    audio_spec: Optional[dict] = None
 
 
 @dataclass
@@ -121,6 +128,7 @@ class Job:
     def to_status_dict(self) -> dict:
         d = self.summary()
         d["preset"] = self.config.preset_id
+        d["audio"] = self.config.audio_spec
         d["results"] = [r.to_dict() for r in self.results]
         return d
 
@@ -198,7 +206,9 @@ class JobManager:
         try:
             output_root = Path(job.config.output_dir)
             output_root.mkdir(parents=True, exist_ok=True)
-            preset = get_preset(job.config.preset_id)
+            # A user-chosen quality setting wins over the named preset; the
+            # named preset is only the fallback when no override was supplied.
+            preset = job.config.preset_override or get_preset(job.config.preset_id)
             rotator = VpnController() if job.config.rotate_ip else None
             resolver = Resolver(
                 source_dir=job.config.source_dir or None,
@@ -372,6 +382,12 @@ class JobManager:
                     await asyncio.to_thread(job.on_finish, job)
                 except Exception:  # noqa: BLE001 - a stale hook must not fail the job
                     pass
+            # The output folder just changed, so the library search index for it
+            # is stale. Best effort: a cache miss must never fail a job.
+            try:
+                await asyncio.to_thread(library.invalidate, job.config.output_dir)
+            except Exception:  # noqa: BLE001 - cache invalidation is optional
+                pass
 
     async def _drain_transfers(
         self,

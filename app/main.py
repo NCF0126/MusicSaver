@@ -25,10 +25,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from engine import catalog  # noqa: E402
+from engine import audio_quality, catalog, library  # noqa: E402
 from engine.importer import CSVFormatError  # noqa: E402
 from engine.models import Track  # noqa: E402
-from engine.presets import DEFAULT_PRESET_ID, get_preset, list_presets  # noqa: E402
+from engine.presets import DEFAULT_PRESET_ID, Preset, get_preset, list_presets  # noqa: E402
 from engine.transcoder import check_ffmpeg  # noqa: E402
 from engine.curate import (  # noqa: E402
     CurationError,
@@ -244,6 +244,60 @@ async def presets() -> dict:
 
 
 # ===========================================================================
+# Audio quality chooser: only audibly justified options are ever offered
+# ===========================================================================
+
+
+@app.get("/api/audio/options")
+async def audio_options() -> dict:
+    """Every format/bitrate/sample-rate the perceptual policy allows.
+
+    The payload also carries the ``hidden`` list: the options a conventional
+    bitrate dropdown would show (MP3 320, FLAC/WAV, 96 kHz, surround, ...) with
+    the reason each one is absent, so the UI can explain instead of offering a
+    setting that only costs disk space.
+    """
+    return audio_quality.options_payload()
+
+
+def _custom_quality_preset(
+    codec: str, bitrate_kbps: int, sample_rate: int
+) -> Optional[Preset]:
+    """Resolve optional custom-quality fields to a validated ``Preset``.
+
+    Returns ``None`` when no codec was selected (the named-preset path).  A
+    partial selection (bitrate or sample rate without a codec) is a client
+    error: silently falling back would ignore the user's choice.  Omitted knobs
+    are filled from the codec's recommended bitrate and the matrix default rate
+    so choosing only a codec still produces a valid preset.
+    """
+    codec_id = (codec or "").strip()
+    if not codec_id:
+        if bitrate_kbps or sample_rate:
+            raise HTTPException(
+                status_code=400,
+                detail="codec is required when bitrate_kbps or sample_rate is set",
+            )
+        return None
+
+    option = next(
+        (item for item in audio_quality.CODECS if item.id == codec_id.lower()), None
+    )
+    if bitrate_kbps:
+        kbps = bitrate_kbps
+    elif option is not None:
+        kbps = option.recommended_bitrate_kbps
+    else:
+        # Unknown codec: let build_preset raise its explanatory QualityError.
+        kbps = audio_quality.DEFAULT_BITRATE_KBPS
+    hz = sample_rate or audio_quality.DEFAULT_SAMPLE_RATE
+    try:
+        return audio_quality.build_preset(codec_id, kbps, hz)
+    except audio_quality.QualityError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ===========================================================================
 # Search / preview / add-to-library (the Search tab)
 # ===========================================================================
 
@@ -300,10 +354,20 @@ def _owned_index(output_root: Path) -> SongIndex:
     return index
 
 
+class LibraryQuality(BaseModel):
+    """A quality-chooser selection: codec plus optional bitrate/sample rate."""
+
+    codec: str = ""
+    bitrate_kbps: int = 0
+    sample_rate: int = 0
+
+
 class LibraryAddRequest(BaseModel):
     items: Any = None
     preset: Optional[str] = None
     force: bool = False
+    # When present, the perceptual quality chooser wins over ``preset``.
+    quality: Optional[LibraryQuality] = None
 
 
 @app.get("/api/search")
@@ -466,11 +530,24 @@ async def api_library_add(req: LibraryAddRequest) -> dict:
     if not req.items:
         raise HTTPException(status_code=400, detail="items must not be empty")
 
-    preset_id = (req.preset or "").strip() or DEFAULT_PRESET_ID
-    try:
-        get_preset(preset_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if req.quality is not None:
+        override = _custom_quality_preset(
+            req.quality.codec, req.quality.bitrate_kbps, req.quality.sample_rate
+        )
+        if override is None:
+            raise HTTPException(
+                status_code=400, detail="quality.codec is required"
+            )
+        preset_id = override.id
+        audio_spec = audio_quality.spec_from_preset(override)
+    else:
+        override = None
+        preset_id = (req.preset or "").strip() or DEFAULT_PRESET_ID
+        try:
+            named_preset = get_preset(preset_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        audio_spec = audio_quality.spec_from_preset(named_preset)
 
     output_root = Path(DEFAULT_OUTPUT)
     # Indexing the library reads tags, so it runs off the event loop.
@@ -496,7 +573,12 @@ async def api_library_add(req: LibraryAddRequest) -> dict:
         tracks.append(track)
 
     if not tracks:
-        return {"job_id": None, "accepted": 0, "skipped": skipped}
+        return {
+            "job_id": None,
+            "accepted": 0,
+            "skipped": skipped,
+            "audio": audio_spec,
+        }
 
     config = JobConfig(
         tracks=tracks,
@@ -504,6 +586,8 @@ async def api_library_add(req: LibraryAddRequest) -> dict:
         source_dir=str(output_root),
         output_dir=str(output_root),
         preset_id=preset_id,
+        preset_override=override,
+        audio_spec=audio_spec,
         enable_download=True,
         skip_existing=True,
         dedupe=True,
@@ -516,7 +600,81 @@ async def api_library_add(req: LibraryAddRequest) -> dict:
     )
     job = manager.create(config, on_finish=_record_drive_job)
     manager.start(job)
-    return {"job_id": job.id, "accepted": len(tracks), "skipped": skipped}
+    return {
+        "job_id": job.id,
+        "accepted": len(tracks),
+        "skipped": skipped,
+        "audio": audio_spec,
+    }
+
+
+# ===========================================================================
+# Local library: search what is already on disk, preview it path-safely
+# ===========================================================================
+
+# Media types for files this app itself writes or organises.  The preview
+# endpoint streams bytes straight from disk, so the type must come from the
+# extension the resolver already whitelisted.
+_LIBRARY_MEDIA_TYPES = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/mp4",
+    ".wma": "audio/x-ms-wma",
+    ".flac": "audio/flac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".wav": "audio/wav",
+}
+
+
+@app.get("/api/library/search")
+async def library_search(q: str = "", root: str = "", limit: int = 50) -> dict:
+    """Search the local library folder (default: the app's output dir).
+
+    A missing folder is a 404, not an empty result: the UI must be able to say
+    "that folder is not there" instead of claiming the library holds no match.
+    ``library.search`` itself is tolerant of a missing root (it is also used by
+    callers that legitimately point at a folder that does not exist yet), so the
+    existence check lives here, at the HTTP boundary.
+    """
+    folder = Path((root or "").strip() or str(DEFAULT_OUTPUT)).expanduser()
+    if not folder.is_dir():
+        raise HTTPException(
+            status_code=404, detail=f"library folder not found: {folder}"
+        )
+    try:
+        wanted = int(limit)
+    except (TypeError, ValueError):
+        wanted = library.DEFAULT_LIMIT
+    wanted = max(1, min(wanted, library.MAX_LIMIT))
+    result = await asyncio.to_thread(library.search, str(folder), q or "", wanted)
+    result["limit"] = wanted
+    return result
+
+
+@app.get("/api/library/preview")
+async def library_preview(root: str = "", path: str = ""):
+    """Stream one local audio file for in-browser preview (Range-capable).
+
+    ``library.resolve_audio`` is the security boundary: it rejects absolute
+    paths, traversal, null bytes, non-audio suffixes, directory targets and
+    symlinks escaping the root.  Starlette's FileResponse answers the browser's
+    Range requests, so seeking in the preview works.
+    """
+    try:
+        target = await asyncio.to_thread(library.resolve_audio, root, path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="preview file not found")
+    media_type = _LIBRARY_MEDIA_TYPES.get(
+        target.suffix.lower(), "application/octet-stream"
+    )
+    return FileResponse(
+        str(target),
+        media_type=media_type,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/vpn/status")
@@ -1043,7 +1201,11 @@ async def library_clean(req: LibraryCleanRequest) -> dict:
     root = Path(req.root.strip() or str(DEFAULT_OUTPUT))
     if not root.is_dir():
         raise HTTPException(status_code=400, detail=f"not a directory: {root}")
-    return await asyncio.to_thread(_clean_library, root, req)
+    result = await asyncio.to_thread(_clean_library, root, req)
+    # A clean run may have deleted files, so the cached search index for this
+    # tree can no longer be trusted.
+    await asyncio.to_thread(library.invalidate, root)
+    return result
 
 
 @app.get("/api/drives")
@@ -1234,6 +1396,9 @@ async def create_job(
     source_dir: str = Form(default=""),
     output_dir: str = Form(default=""),
     preset: str = Form(default=DEFAULT_PRESET_ID),
+    codec: str = Form(default=""),
+    bitrate_kbps: int = Form(default=0),
+    sample_rate: int = Form(default=0),
     enable_download: bool = Form(default=True),
     transfer_to_usb: bool = Form(default=True),
     dedupe: bool = Form(default=True),
@@ -1249,10 +1414,19 @@ async def create_job(
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=f"Could not read CSV: {exc}") from exc
 
-    try:
-        get_preset(preset)
-    except KeyError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # The quality chooser wins when the caller picked a codec; otherwise the
+    # named preset is validated and used exactly as before.
+    override = _custom_quality_preset(codec, bitrate_kbps, sample_rate)
+    if override is not None:
+        preset_id = override.id
+        audio_spec = audio_quality.spec_from_preset(override)
+    else:
+        try:
+            named_preset = get_preset(preset)
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        preset_id = preset
+        audio_spec = audio_quality.spec_from_preset(named_preset)
 
     # Curation (curation.yaml) is one switch, all or nothing: it covers the
     # banned-artist/keyword rows dropped here AND the blocked-genre filter the
@@ -1279,7 +1453,9 @@ async def create_job(
         tracks=tracks,
         source_dir=source_dir.strip(),
         output_dir=out_dir,
-        preset_id=preset,
+        preset_id=preset_id,
+        preset_override=override,
+        audio_spec=audio_spec,
         enable_download=enable_download,
         dedupe=dedupe,
         transfer_to_usb=transfer_to_usb,
@@ -1299,6 +1475,7 @@ async def create_job(
         "job_id": job.id,
         "summary": result.summary(),
         "output_dir": out_dir,
+        "audio": audio_spec,
         "curation": _curation_response(apply_curation, dropped, blocked_genres, curation),
     }
 
