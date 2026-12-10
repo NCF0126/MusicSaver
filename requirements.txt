@@ -1,0 +1,14 @@
+# MusicSaver — runtime dependencies
+# These are pre-installed system-wide on this machine; `python -m venv --system-site-packages .venv` inherits them.
+fastapi==0.115.11
+uvicorn==0.32.0
+mutagen==1.47.0
+python-multipart
+sse-starlette
+PyYAML
+yt-dlp>=2026.10.26
+
+# External system dependency (must be on PATH):
+#   ffmpeg / ffprobe 7.x
+#
+# Downloading is built in (yt-dlp). The external spotdl CLI is no longer used.

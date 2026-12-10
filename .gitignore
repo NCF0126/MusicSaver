@@ -1,0 +1,32 @@
+# Ignored by git: secrets, generated output, caches and agent state.
+
+# Python virtualenv and bytecode / test caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated conversion output and reports
+output/
+report.json
+report.csv
+*.log
+
+# Local runtime state, demo data and scratch files
+.demo/
+.state/
+.dedupe/
+.playwright-cli/
+.tmp_*
+
+# Agent-team orchestration state (never publish)
+.agent-teams/
+
+# Secrets — WireGuard configs and environment files
+engine/wg-*.conf
+wireguard/
+.env
+.env.*
+
+# Personal local curation blocklist (not part of the project)
+curation_exclude.txt

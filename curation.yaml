@@ -1,0 +1,43 @@
+# MusicSaver curation rules — edit to taste.
+#
+# These rules now run on every conversion (the Convert tab), not only in the
+# optional "clean up a playlist" card. A track is dropped when its artist is in
+# `banned_artists`, or when its title or album matches one of the `keywords`
+# regexes. `blocked_genres` additionally drops tracks whose *catalogue genre*
+# (looked up online, cached in .state/metadata_cache.json) contains one of the
+# words below. `keep_artists` protects one-track artists from the optional
+# dedupe stage.
+
+banned_artists: []
+
+keywords:
+  - '\bextended mix\b'
+  - '\bclub mix\b'
+  - '\bdub mix\b'
+  - '\bclub edit\b'
+  - '\btech house\b'
+  - '\bdeep house\b'
+  - '\bhouse mix\b'
+  - '\bhouse remix\b'
+  - '\bhouse edit\b'
+  - '\bhouse dub\b'
+  - '\bafro house\b'
+  - '\bbass house\b'
+  - '\bfuture house\b'
+  - '\bmelodic house\b'
+  - '\bprogressive house\b'
+  - '\bextended version\b'
+  - '\bvip mix\b'
+  - '\boriginal mix\b'
+
+# Case-insensitive substring match against the looked-up genre name. "house"
+# catches "House", "Deep House", "Techno/House", "Afro House", ... Set this to
+# [] to keep house music. Needs online metadata; MUSICSAVER_METADATA=off turns
+# the lookup off entirely (keyword matches above still apply).
+blocked_genres:
+  - house
+
+keep_artists: []
+
+# When true, artists represented by a single track are dropped unless kept above.
+drop_single_track_artists: false

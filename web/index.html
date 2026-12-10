@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MusicSaver</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%234f9dff'/%3E%3Ctext x='50' y='70' font-size='60' text-anchor='middle' fill='%2306101f'%3E%E2%99%AA%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">♪</span>
+      <div>
+        <h1>MusicSaver</h1>
+        <p class="tagline">Turn a playlist into car-ready audio.</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div id="jobPill" class="job-pill" hidden></div>
+      <div id="health" class="health">checking…</div>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Main sections">
+    <div class="tabs-inner">
+      <button class="tab active" data-tab="convert" role="tab" aria-selected="true" aria-controls="convertPanel">
+        <span class="tab-num">1</span>
+        <span class="tab-body">
+          <span class="tab-label">Convert</span>
+          <span class="tab-sub">playlist → audio</span>
+        </span>
+      </button>
+      <button class="tab" data-tab="search" role="tab" aria-selected="false" aria-controls="searchPanel">
+        <span class="tab-num">2</span>
+        <span class="tab-body">
+          <span class="tab-label">Search</span>
+          <span class="tab-sub">find &amp; preview songs</span>
+        </span>
+      </button>
+      <button class="tab" data-tab="usb" role="tab" aria-selected="false" aria-controls="usbPanel">
+        <span class="tab-num">3</span>
+        <span class="tab-body">
+          <span class="tab-label">USB drive</span>
+          <span class="tab-sub">format &amp; copy to your car</span>
+        </span>
+        <span id="usbTabBadge" class="badge warn" hidden></span>
+      </button>
+      <button class="tab" data-tab="curate" role="tab" aria-selected="false" aria-controls="curatePanel">
+        <span class="tab-num">4</span>
+        <span class="tab-body">
+          <span class="tab-label">Curation</span>
+          <span class="tab-sub">optional · tidy a playlist first</span>
+        </span>
+      </button>
+      <button class="tab" data-tab="network" role="tab" aria-selected="false" aria-controls="networkPanel">
+        <span class="tab-num">5</span>
+        <span class="tab-body">
+          <span class="tab-label">Network</span>
+          <span class="tab-sub">VPN &amp; IP rotation</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+
+  <main>
+    <!-- ===================== Convert ===================== -->
+    <section id="convertPanel" class="panel" role="tabpanel" aria-labelledby="convertTab">
+      <section class="card">
+        <p class="panel-intro">Pick a playlist, choose where the audio goes, then press <strong>Convert tracks</strong>.</p>
+
+        <div class="step">
+          <h3><span class="step-num">1</span> Choose your playlist</h3>
+          <div class="grid">
+            <div class="field">
+              <label for="csvFile">Upload a .csv or .txt file</label>
+              <input id="csvFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
+              <small>Export from Spotify, Apple Music, or iTunes — or a plain “Artist - Title” text file.</small>
+            </div>
+            <div class="field">
+              <label for="csvPath">…or use a path on this computer</label>
+              <input id="csvPath" type="text" placeholder="/home/john/spotdl/my_playlist.csv" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="sourceDir">Your music folder</label>
+            <input id="sourceDir" type="text" value="/home/john/spotdl/Music" />
+            <small>Songs already on your computer are matched here first.</small>
+          </div>
+        </div>
+
+        <div class="step">
+          <h3><span class="step-num">2</span> Where the audio goes</h3>
+          <div class="grid">
+            <div class="field">
+              <label for="outputDir">Output folder</label>
+              <input id="outputDir" type="text" value="/home/john/MusicSaver/output" />
+            </div>
+            <div class="field">
+              <label for="preset">Target preset</label>
+              <select id="preset"></select>
+              <small id="presetHint"></small>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
+          <h3><span class="step-num">3</span> Convert</h3>
+          <div class="row">
+            <label class="check">
+              <input id="enableDownload" type="checkbox" checked />
+              Download missing tracks
+            </label>
+            <span class="muted">Uses yt-dlp in the app — only for music you’re allowed to download.</span>
+          </div>
+          <div class="row">
+            <label class="check">
+              <input id="transferToUsb" type="checkbox" checked />
+              Copy to USB as it converts
+            </label>
+            <span class="muted">One file at a time — easy on cheap flash.</span>
+          </div>
+          <div class="row">
+            <label class="check">
+              <input id="rotateIp" type="checkbox" />
+              Rotate VPN IP if downloads get blocked
+            </label>
+            <span class="muted" id="rotateIpHint">Set up WireGuard in the Network tab.</span>
+          </div>
+          <div class="row">
+            <label class="check">
+              <input id="applyCuration" type="checkbox" checked />
+              Apply curation
+            </label>
+            <span class="muted">
+              Drops keyword/artist filler and blocked genres from <code>curation.yaml</code>.
+            </span>
+          </div>
+          <div class="actions">
+            <button id="startBtn" class="primary" type="button">Convert tracks</button>
+            <button id="inspectBtn" class="secondary" type="button">Preview playlist</button>
+          </div>
+          <div id="curationState" class="fmt-status" hidden></div>
+          <div id="startError" class="inline-error" hidden></div>
+          <pre id="inspectOut" class="output" hidden></pre>
+        </div>
+      </section>
+
+      <section class="card" id="progressCard">
+        <div class="card-head">
+          <h2>Progress</h2>
+          <button id="cancelBtn" class="secondary small" type="button" hidden>Cancel</button>
+        </div>
+        <p id="progressEmpty" class="muted">No conversions yet — choose a playlist above and press <strong>Convert tracks</strong>.</p>
+        <div id="progressBody" hidden>
+          <div class="counters">
+            <div class="counter"><span id="cTotal">0</span><label>total</label></div>
+            <div class="counter done"><span id="cDone">0</span><label>completed</label></div>
+            <div class="counter fail"><span id="cFail">0</span><label>failed</label></div>
+            <div class="counter"><span id="cProc">0</span><label>processed</label></div>
+          </div>
+          <div class="bar"><div id="barFill" class="bar-fill"></div></div>
+          <div class="row between">
+            <span id="jobState" class="state">idle</span>
+            <a id="reportLink" class="link" hidden>open report.csv</a>
+          </div>
+          <div id="trackList" class="track-list"></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================== Search ===================== -->
+    <section id="searchPanel" class="panel" role="tabpanel" aria-labelledby="searchTab" hidden>
+      <section class="card">
+        <p class="panel-intro">
+          Search a catalogue, preview a song, then add it to your library. Downloads still go
+          through the normal job path, so progress and reports work the same way.
+        </p>
+        <div class="search-bar">
+          <input id="searchQuery" type="text" placeholder="Song or artist, e.g. Kendrick Lamar GNX" autocomplete="off" />
+          <button id="searchBtn" class="primary" type="button">Search</button>
+        </div>
+        <p id="searchStatus" class="fmt-status" hidden></p>
+        <div id="searchResults" class="search-results"></div>
+        <div id="searchFooter" class="search-footer" hidden>
+          <span id="searchSelected" class="muted">0 selected</span>
+          <div class="search-footer-actions">
+            <button id="searchSelectAll" class="secondary small" type="button">Select all shown</button>
+            <button id="searchAdd" class="primary" type="button" disabled>Add 0 to library</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="searchProgressCard" hidden>
+        <div class="card-head">
+          <h2>Adding to library</h2>
+          <button id="searchCancel" class="secondary small" type="button" hidden>Cancel</button>
+        </div>
+        <p id="searchJobState" class="state">starting...</p>
+        <div id="searchTrackList" class="track-list"></div>
+        <p id="searchSummary" class="fmt-status" hidden></p>
+      </section>
+
+      <!-- One shared element for every preview. -->
+      <audio id="searchAudio" preload="none"></audio>
+    </section>
+
+    <!-- ===================== USB drive ===================== -->
+    <section id="usbPanel" class="panel" role="tabpanel" aria-labelledby="usbTab" hidden>
+      <section class="card" id="usbCard">
+        <p class="panel-intro">Get a USB stick ready for your 2011 Acura TSX (FAT32).</p>
+        <p class="usb-setup" id="usbSetup" hidden></p>
+        <div id="usbList" class="usb-list">
+          <p class="muted">No USB drive detected — plug one in.</p>
+        </div>
+        <div class="row between">
+          <span class="muted" id="usbState">Looking for drives…</span>
+          <div class="prompt-actions">
+            <button id="usbFill" class="primary" type="button" disabled>Add more songs</button>
+            <button id="usbTransfer" class="secondary" type="button">Rebuild drive</button>
+            <button id="usbDedupe" class="secondary" type="button">Remove duplicate songs</button>
+            <button id="usbRefresh" class="secondary" type="button">Refresh</button>
+          </div>
+        </div>
+        <p class="usb-capacity" id="usbCapacity">Checking what is on the drive…</p>
+        <div id="usbFillState" class="fmt-status" hidden></div>
+        <div id="usbTransferState" class="fmt-status" hidden></div>
+        <div id="usbDedupeState" class="fmt-status" hidden></div>
+
+        <div class="drive-memory">
+          <label class="toggle">
+            <input id="rememberDrives" type="checkbox" />
+            <span>Skip songs already added to my other drive</span>
+          </label>
+          <small id="rememberHint">
+            When on, songs delivered to another stick are not copied again — so a big
+            playlist can be split across two drives without overlap.
+          </small>
+          <ul id="driveHistory" class="drive-history"></ul>
+          <p id="crossDriveState" class="fmt-status" hidden></p>
+          <div class="prompt-actions">
+            <button id="usbCrossDedupe" class="secondary" type="button" disabled>
+              Remove songs already on another drive
+            </button>
+            <button id="drivesRescan" class="secondary" type="button" hidden>Update list from this drive</button>
+          </div>
+        </div>
+        <details id="usbTechDetails" class="tech-details">
+          <summary>Technical details</summary>
+          <p class="usb-spec" id="usbSpec">
+            FAT32 · MBR · <strong>4096-byte clusters</strong> · label ACURA_TSX · single primary partition · ≤32 GB
+          </p>
+        </details>
+      </section>
+    </section>
+
+    <!-- ===================== Curation ===================== -->
+    <section id="curatePanel" class="panel" role="tabpanel" aria-labelledby="curateTab" hidden>
+      <section class="card" id="curateCard">
+        <p class="panel-intro">Optional: clean up a playlist before converting. Rules live in <code>curation.yaml</code>.</p>
+        <div class="grid">
+          <div class="field">
+            <label for="curateCsv">Playlist CSV (path on this computer)</label>
+            <input id="curateCsv" type="text" placeholder="/home/john/spotdl/my_playlist.csv" />
+          </div>
+          <div class="field">
+            <label for="curateMusic">Music folder</label>
+            <input id="curateMusic" type="text" value="/home/john/spotdl/Music" />
+          </div>
+          <div class="field">
+            <label for="curateManifestDir">Manifest folder</label>
+            <input id="curateManifestDir" type="text" value="/home/john/spotdl" />
+          </div>
+        </div>
+        <div class="row">
+          <label class="check">
+            <input id="curateDropSingles" type="checkbox" />
+            Drop artists with a single track
+          </label>
+          <span class="muted">Protect curated ones via <code>keep_artists</code>.</span>
+        </div>
+        <div class="curate-actions">
+          <div class="curate-action">
+            <button id="curateManifest" class="secondary" type="button">Create playlist</button>
+            <small>Turn your full playlist CSV into a cleaned-up manifest.</small>
+          </div>
+          <div class="curate-action">
+            <button id="curateRemaining" class="primary" type="button">Find missing songs</button>
+            <small>Check which manifest tracks aren’t in your music folder yet.</small>
+          </div>
+          <div class="curate-action">
+            <button id="curateStrip" class="secondary" type="button">Remove filler tracks</button>
+            <small>Drop club/remix filler using the rules in curation.yaml.</small>
+          </div>
+        </div>
+        <div id="curateState" class="fmt-status" hidden></div>
+      </section>
+    </section>
+
+    <!-- ===================== Network / VPN ===================== -->
+    <section id="networkPanel" class="panel" role="tabpanel" aria-labelledby="networkTab" hidden>
+      <section class="card" id="vpnCard">
+        <p class="panel-intro">Rotate downloads through WireGuard tunnels managed by NetworkManager — no root, sudoers, or resolvconf needed.</p>
+        <div id="vpnStatus" class="vpn-status">
+          <p class="muted">Checking VPN…</p>
+        </div>
+        <div class="row between">
+          <span class="muted" id="vpnState">—</span>
+          <div class="prompt-actions">
+            <button id="vpnRotate" class="primary" type="button" disabled>Rotate IP now</button>
+            <button id="vpnRefresh" class="secondary" type="button">Refresh</button>
+          </div>
+        </div>
+        <div id="vpnResult" class="fmt-status" hidden></div>
+        <div id="vpnSetup" class="usb-setup warn" hidden></div>
+
+        <div class="row">
+          <div class="field grow">
+            <label for="vpnConfigDir">WireGuard config folder</label>
+            <input id="vpnConfigDir" type="text" value="~/.config/musicsaver/wireguard" />
+            <small>Each Proton <code>.conf</code> becomes a NetworkManager connection.</small>
+          </div>
+          <div class="prompt-actions">
+            <button id="vpnImport" class="secondary" type="button">Import configs</button>
+          </div>
+        </div>
+
+        <h3 class="vpn-help-title">How it works</h3>
+        <ol class="fmt-steps vpn-help">
+          <li>Generate WireGuard configs for several <strong>different</strong> Proton servers.</li>
+          <li>Put the <code>.conf</code> files in the folder above (default <code>~/.config/musicsaver/wireguard</code>).</li>
+          <li>Press <em>Import configs</em> — NetworkManager stores them and handles DNS.</li>
+          <li>Tick <em>Rotate VPN IP if downloads get blocked</em> in the Convert tab.</li>
+        </ol>
+        <p class="muted">
+          Rotation switches the NetworkManager connections the app imported; it does
+          not edit <code>/etc/resolv.conf</code>. If the Proton VPN app is already
+          connected, rotation pauses and asks you to disconnect it first so its kill
+          switch can’t cut your network. Downloads still work without a VPN — the app
+          also retries with alternative YouTube clients.
+        </p>
+      </section>
+    </section>
+  </main>
+
+  <div id="usbPrompt" class="usb-prompt" hidden>
+    <div class="prompt-text">
+      <strong>USB drive detected</strong>
+      <span id="usbPromptText"></span>
+    </div>
+    <div class="prompt-actions">
+      <button id="usbPromptFormat" class="primary" type="button">Format this drive</button>
+      <button id="usbPromptDismiss" class="secondary" type="button">Not now</button>
+    </div>
+  </div>
+
+  <div id="usbModal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <h3>Erase &amp; format this drive for your car</h3>
+      <p class="danger">
+        This erases everything on <code id="modalDevice"></code> and rebuilds it as
+        MBR + FAT32. This cannot be undone.
+      </p>
+      <label class="field">
+        <span>Cluster (allocation unit) size</span>
+        <select id="modalCluster"></select>
+        <small>4096 bytes is recommended for this head unit; lower is safer than higher.</small>
+      </label>
+      <label class="field">
+        <span>Volume label</span>
+        <input id="modalLabel" type="text" value="ACURA_TSX" maxlength="11" />
+      </label>
+      <label class="field">
+        <span>Erase mode</span>
+        <select id="modalErase">
+          <option value="reset" selected>Reset (fast — wipe signatures + first 16 MiB)</option>
+          <option value="full">Full zero (slow — zero the entire drive)</option>
+        </select>
+      </label>
+      <label class="check">
+        <input id="modalConfirm" type="checkbox" />
+        I understand all data on this drive will be erased.
+      </label>
+      <div id="modalProgress" class="fmt-progress" hidden>
+        <div class="bar"><div id="modalBarFill" class="bar-fill" style="width:0%"></div></div>
+        <ol id="modalSteps" class="fmt-steps"></ol>
+      </div>
+      <div id="modalStatus" class="fmt-status" hidden></div>
+      <pre id="modalLog" class="output" hidden></pre>
+      <div class="actions">
+        <button id="modalCancel" class="secondary" type="button">Cancel</button>
+        <button id="modalFormat" class="primary" type="button" disabled>Erase &amp; format</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
