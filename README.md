@@ -1,5 +1,7 @@
 # MusicSaver
 
+[![tests](https://github.com/NCF0126/MusicSaver/actions/workflows/tests.yml/badge.svg)](https://github.com/NCF0126/MusicSaver/actions/workflows/tests.yml)
+
 Local web app that turns a CSV export of a music library into car-ready audio:
 it matches each row to a real audio file, transcodes it to a target format, writes
 head-unit-safe metadata, and organizes the result into a clean folder tree.
@@ -11,58 +13,80 @@ preset system so the same pipeline can target other formats.
 
 ## What it does
 
-1. **Import** a CSV library export (Spotify, Apple Music, iTunes, or generic).
-   Columns are auto-detected (`name`/`title`, `artist`, `album`, `track number`, …).
+1. **Find music.** Search the iTunes/Deezer catalogue (30-second previews) or
+   your local library, preview a track in the browser, and add the picks to the
+   queue. You can also **import** a CSV library export (Spotify, Apple Music,
+   iTunes, or generic); columns are auto-detected (`name`/`title`, `artist`,
+   `album`, `track number`, …).
 2. **Resolve** each row to a concrete audio file:
    - first against a local music folder (fuzzy match on filename + embedded tags),
-   - optionally via the existing `spotdl` download tool for tracks not found locally.
-3. **Transcode** to the chosen target preset with `ffmpeg`.
-4. **Tag** the file with correct title/artist/album/track metadata.
-5. **Organize** into `Artist/Album/NN - Title.ext` and write a pass/fail report.
+   - optionally via the built-in `yt-dlp` downloader for tracks not found locally.
+3. **Choose the audio quality.** The preset or custom format/bitrate/sample-rate
+   selection is validated against a perceptual policy (see
+   [Audio quality](#audio-quality--and-why-the-list-stops-where-it-does)).
+4. **Transcode** to that target with `ffmpeg`.
+5. **Tag** the file with correct title/artist/album/track metadata.
+6. **Organize** into `Artist/Album/NN - Title.ext` and write a pass/fail report.
 
-Everything runs on `127.0.0.1`; nothing is uploaded anywhere.
+The server binds `127.0.0.1`; no account data or library metadata is uploaded.
+Only the optional network features leave the machine: catalogue search queries
+go to iTunes/Deezer, previews are proxied from their CDNs, and downloads fetch
+from YouTube.
 
 ---
 
 ## Requirements
 
-- Python 3.11+ (this machine has 3.13)
-- `ffmpeg` / `ffprobe` on `PATH` (this machine has 7.1.5)
-- Python packages: `fastapi`, `uvicorn`, `mutagen`, `python-multipart`,
-  `sse-starlette`, `PyYAML` (already present system-wide)
-- Optional: the existing spotdl venv at
-  `/home/john/spotdl/spotdl/bin/spotdl` (for downloading unresolved tracks)
+- Python 3.11+ (CI uses 3.13)
+- `ffmpeg` / `ffprobe` on `PATH` (tested with 7.1.x)
+- Python packages, pinned in `requirements.txt`: `fastapi`, `uvicorn`,
+  `mutagen`, `python-multipart`, `sse-starlette`, `PyYAML`, `yt-dlp`
+- `requirements-dev.txt` adds `pytest` and `httpx` for the test suite
 
-A `.venv` with `--system-site-packages` is already created and inherits the
-system packages.
+The commands below create a `.venv` with `--system-site-packages` so it inherits
+the system packages.
 
 ---
 
-## Run
+## Clone and run from GitHub
+
+Prerequisite: `ffmpeg` and `ffprobe` on `PATH` (on Debian/Ubuntu:
+`sudo apt-get install ffmpeg`).
 
 ```bash
-cd /home/john/MusicSaver
-./run.sh                     # or: PORT=8765 .venv/bin/python -m uvicorn app.main:app
+git clone https://github.com/NCF0126/MusicSaver.git
+cd MusicSaver
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r requirements-dev.txt
+./run.sh
 ```
 
-Open <http://127.0.0.1:8765>.
+Open <http://127.0.0.1:8765>. `run.sh` starts uvicorn on `127.0.0.1:8765`; set
+`PORT` to change the port:
+
+```bash
+PORT=9000 ./run.sh
+```
 
 **Tests:**
 
 ```bash
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest -q
 ```
+
+`run.sh` needs the `.venv` created above (it runs `.venv/bin/python`). Running
+from an existing checkout is the same: create `.venv` once, then `./run.sh`.
 
 ---
 
 ## The 2011 Acura TSX preset
 
-Selected by default: `acura-tsx-2011`.
+Selected by default: `acura-tsx-2011` — **2011 Acura TSX (USB, MP3 256)**.
 
 | Property | Value |
 |---|---|
 | Container / codec | MP3 / `libmp3lame` |
-| Bitrate | CBR 320 kbps |
+| Bitrate | CBR **256 kbps** (the perceptual ceiling for this equipment) |
 | Sample rate / channels | 44,100 Hz / stereo |
 | Tags | **ID3v2.3 + ID3v1.1** (not v2.4) |
 | Folder template | `{artist}/{album}` |
@@ -80,8 +104,99 @@ ID3v2.3 is deliberate — the 2010-era Honda/Acura head units misread ID3v2.4
 UTF-8 frames, which shows up as blank or garbled metadata. Both v1 and v2 tags
 are written so the unit always has a fallback.
 
-Other presets: `mp3-128/192/256/320`, `wma-192`, `aac-256`, `flac` (lossless
-archive). Edit `presets.yaml` to add or tune presets, then restart.
+A conservative fallback, `acura-tsx-2011-safe`, uses MP3 192 kbps for head
+units that choke on 256 kbps.
+
+`presets.yaml` also keeps the older CLI presets (`mp3-128/192/256/320`,
+`wma-192`, `aac-256`, `flac`) for command-line back-compat. The quality chooser
+never offers `mp3-320` or `flac`: they are measurably larger and not audibly
+better (see the next section). Edit `presets.yaml` to add or tune a preset,
+then restart.
+
+---
+
+## Audio quality — and why the list stops where it does
+
+MusicSaver only offers formats and rates that make an audible difference on car
+and headphone playback. Every selectable option is lossy, stereo, 16-bit and
+capped at 48 kHz. There is deliberately **no bit-depth selector**: 16-bit already
+exceeds the dynamic range of this equipment.
+
+| Codec / container | Bitrates | Sample rates |
+|---|---|---|
+| MP3 (`libmp3lame`, `.mp3`) | 128, 192, **256** kbps | 44.1, 48 kHz |
+| AAC (`aac`, `.m4a`) | 128, 192, **256** kbps | 44.1, 48 kHz |
+| WMA 2 (`wmav2`, `.wma`) | 128, **192** kbps | 44.1 kHz |
+
+The default is MP3 256 kbps at 44.1 kHz. `GET /api/audio/options` returns this
+matrix, the policy statement, and the list of options that are **not** offered
+with the reason for each:
+
+- **MP3 320 kbps** — blind listening finds it identical to 256 kbps, for files
+  about 25% larger.
+- **FLAC / ALAC (lossless)** — several times larger with no audible benefit over
+  256 kbps MP3/AAC in a car or on headphones.
+- **WAV (uncompressed)** — roughly 10× the size of the same song at 256 kbps and
+  audibly no different.
+- **24-bit depth** — 16-bit already exceeds the dynamic range of the playback
+  equipment; 24-bit only adds file size.
+- **88.2–192 kHz sample rates** — content above 48 kHz is ultrasonic, cannot be
+  heard, and is downsampled on playback.
+- **More than 2 channels (5.1/surround)** — every head unit and headphone set
+  downmixes to stereo, so the extra channels are discarded.
+- **Mono (1 channel)** — collapses the stereo image; stereo costs nothing extra
+  at these bitrates.
+
+A custom selection is validated against the same policy: `POST /api/jobs`
+accepts `codec`, `bitrate_kbps` and `sample_rate` form fields, and
+`POST /api/library/add` accepts a `quality` object with the same keys. Anything
+outside the matrix (MP3 320, lossless, >48 kHz, mono/surround) is rejected with
+HTTP 400 and an explanation rather than silently downgraded.
+
+The advanced presets in `presets.yaml` (`mp3-320`, `flac`) still exist for
+command-line back-compat, but the quality chooser never offers them.
+
+---
+
+## Search & preview
+
+There are two search sources: catalogue results can be added to the library
+through the normal job path, while local-library results are for finding and
+previewing songs that are already on disk.
+
+**Catalogue search.** `GET /api/search?q=<query>&limit=20` (limit 1–50) searches
+iTunes first and falls back to Deezer when iTunes returns no usable rows or
+errors. Results are provider-neutral rows (`id`, `title`, `artist`, `album`,
+`duration_s`, `artwork_url`, `preview_url`, `source`, …). Previews are the
+providers' ~30-second clips, streamed through the server by
+`GET /api/preview?src=<preview_url>`:
+
+- an SSRF guard allows only `https` URLs on `itunes.apple.com`, `mzstatic.com`,
+  `deezer.com` and `dzcdn.net` (including their subdomains); non-HTTPS schemes,
+  userinfo, look-alike hosts and redirects to other hosts are rejected;
+- the browser's `Range` header is passed through, so seeking in a preview works;
+- the remote URL is never exposed to the browser and signed query strings are
+  redacted from the logs.
+
+**My library.** `GET /api/library/search?q=<query>&root=<folder>&limit=50`
+searches audio files already on disk (default root: the `output/` folder,
+`limit` 1–100). It matches titles, artists, albums and relative paths using the
+same normalization as the rest of the app, returns `total` alongside the page,
+and returns HTTP 404 when `root` does not exist (so the UI can distinguish a
+missing folder from zero matches). Each row carries an `audio_url` built from
+the path-safe preview endpoint.
+
+`GET /api/library/preview?root=<folder>&path=<relative path>` streams one local
+audio file for playback. Only audio extensions are served; the resolver rejects
+absolute paths, `..` traversal, null bytes, directories, non-audio files and
+symlinks that escape `root`. Starlette's `FileResponse` answers `Range`
+requests (HTTP 206), so seeking works, and the response is sent with
+`Cache-Control: no-store`. The index is cached for 60 seconds and invalidated
+when a library clean run changes the tree.
+
+Add selected rows with `POST /api/library/add` — pass `quality`
+(`{codec, bitrate_kbps, sample_rate}`) to use a custom quality instead of a
+named preset.
 
 ---
 
@@ -137,6 +252,12 @@ into `~/.config/musicsaver/wireguard/` (or any folder you can point the app at).
 At least two configs for distinct servers are needed for a real IP change;
 duplicate configs for one server rotate the same exit IP.
 
+**Never commit a config.** `engine/wg-*.conf` and `wireguard/` are listed in
+`.gitignore`; your real WireGuard configs live in
+`~/.config/musicsaver/wireguard/` (or the folder given by `MUSICSAVER_VPN_DIR`)
+and are never part of the repository. CI fails the build if any `*.conf` file is
+tracked (`git ls-files '*.conf'` must be empty).
+
 **Import them:** open the **Network** tab, set the folder (default
 `~/.config/musicsaver/wireguard`), and press **Import configs**. For each file the
 app runs `nmcli connection import type wireguard`, assigns a short interface name
@@ -190,7 +311,7 @@ root disk.
 **Option A — one-time setup (recommended, no password prompts):**
 
 ```bash
-cd /home/john/MusicSaver
+# from the repository root
 sudo ./scripts/install_permissions.sh
 ```
 
@@ -381,16 +502,41 @@ rebuild only writes the songs that are genuinely missing.
 
 ---
 
+## HTTP API
+
+The web UI is a client of the same JSON API the command line can use. FastAPI's
+interactive docs are at <http://127.0.0.1:8765/docs>.
+
+| Area | Endpoints |
+|---|---|
+| Health / presets / quality | `GET /api/health`, `GET /api/presets`, `GET /api/audio/options` |
+| Catalogue search | `GET /api/search?q=&limit=`, `GET /api/preview?src=` |
+| Local library | `GET /api/library/search?q=&root=&limit=`, `GET /api/library/preview?root=&path=`, `POST /api/library/add`, `POST /api/library/clean` |
+| Jobs | `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/{job_id}`, `POST /api/jobs/{job_id}/halt`, `GET /api/jobs/{job_id}/report`, `GET /api/jobs/{job_id}/events` (SSE) |
+| USB | `GET /api/usb`, `GET /api/usb/events`, `GET /api/usb/capacity`, `POST /api/usb/fill`, `POST /api/usb/dedupe`, `POST /api/usb/transfer`, `POST /api/usb/format`, `POST /api/usb/format/stream` |
+| Remembered drives | `GET /api/drives`, `POST /api/drives/preference`, `POST /api/drives/rescan`, `DELETE /api/drives` |
+| VPN rotation | `GET /api/vpn/status`, `POST /api/vpn/import`, `POST /api/vpn/rotate` |
+| Curation / preview a CSV | `POST /api/curate`, `POST /api/inspect` |
+
+---
+
 ## Project layout
 
 ```
 app/            FastAPI app: routes, SSE job manager, USB watcher
-engine/         importer, resolver, transcoder, tagger, organizer, presets, usb, dedupe, transfer
+engine/         conversion pipeline: importer, resolver, download, transcoder,
+                tagger, organizer, usb, dedupe, transfer
+  audio_quality.py  perceptual format/bitrate/sample-rate matrix and policy
+  library.py        local library index, search and path-safe preview resolver
+  catalog.py        iTunes/Deezer catalogue search and preview policy
+  presets.py        target presets, including the Acura TSX preset
 scripts/        format_usb.sh (root helper for the TSX format), dedupe_usb.py (drive cleanup)
 web/            single-page UI (index.html, app.js, style.css)
 tests/          unit/integration tests
 presets.yaml    editable target presets
 run.sh          start script
+requirements.txt / requirements-dev.txt   runtime / test dependencies
+.github/workflows/tests.yml               CI: pytest plus the no-committed-.conf guard
 ```
 
 ---
