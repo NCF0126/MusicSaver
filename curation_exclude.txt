@@ -1,0 +1,472 @@
+# MusicSaver exclusion list: the unwanted "Instagram" house/techno batch.
+#
+# Line format: "Artist - Title" (comments start with #). The finish runner
+# matches songs by normalised artist+title, so case/punctuation do not matter.
+#
+# Section 1: the 313 single-track / unwanted-house rows plus the 13 Daft Punk
+# remixes that the earlier build_final_manifest.py filter set aside
+# (/home/john/spotdl/dropped_filler.txt). They are not in manifest_final.txt,
+# but they are listed so a future rebuild cannot re-add them.
+
+Kassem Mosse - A2
+Proudly People - Acid Jungle
+AMFIST - Action
+Cypherpunx - Alien (feat. Sian Evans) [Sebastien Leger Remix]
+HUSA - The Alley
+Alex Ranerro & Mancini - Alocasia
+Shura - Alone (Dub Taylor Mix)
+Fantastic Man - Alpha
+Nick Curly - Altrip
+Jonathan Kaspar - Am Raster
+Basic Instinct - Angel Dust
+Horus The Astroneer - Answer
+Molly (FR) - Aphrodisiac
+My Flower - As It Is
+Casilie - Asking
+The Unhottest - Ba
+Fango - Babuke
+Maksee - Babylon
+Joey London Style & Vito - Back ah Yard
+Utm0st_Despair! - Back2Back
+Fire Escape - Bad News
+Finghin Collins - Bagatelle In A Minor, WoO 59 "Für Elise"
+Anthoni Logos - Base Reality (Antaares Remix)
+JEV - Be Free
+Tom Harlix - Bearance
+DJ CARPET - Berlin
+J. Albert - bhuup_bhup_bhuP_oouwhehop
+Pete Heller's Big Love - Big Love
+Chaton & Dachshund - Bleeping In Me
+TEED - Blood In The Snow (Tibi Dabo Remix)
+Nicola Calbi - Boema
+Robag Wruhme - Bortonkk_21
+Juli Lee - Boss (Mihai Popoviciu Remix)
+F'López - Bring It
+WILL1ONE - BROKE HIT
+Advek - Bungee
+Crazy Town - Butterfly
+Thierry Tomas - Cafe Society (Mihai Popoviciu Remix)
+Solee - Carant (Gabriel Ananda Remix)
+Jamie Clarke - Caso (feat. Danielle Nicole) [Ryan Crosson's Winter Workout]
+OhmField & Oktae - Changes
+Otake - Chapter One
+Dominik Marz - Chorus Line
+Moiré - Circuit 18 (Lawrence Remix)
+Hollywood Finish - Coladieb (Original)
+Charles Aznavour - Comme ils disent
+John Shima - Component
+Ode to 97 - Consider It Spun
+AJ Christou - Contagious
+Rhomer - Cosmica
+Analog~1 - Counterpoint
+DJ Balduin - Da Float (Martinou Remix)
+Mollono.Bass - Dancer In the Dark (Club Version)
+Julito Marana - Dancing Polish Cow
+CHLOE (Thévenin) - Dark Room (Excerpt from Counting Stars with You)
+Gunter Kallmann Choir - Daydream
+Zach from sales - Daydream
+Blackspin - Deep in the Underground
+Malkov - Deep Space (Gronny Remix)
+Tosca - Dementamente (Brendon Moeller's House Dub)
+Third Son - Descartes Before the Horse
+Lunar Disco - Devil's Hands (Luciano Remix)
+Lean As Troy - Disco Lights
+Al Stein - THE DISRESPECT!
+Brawther - Do It Yourself (Alternative Mix)
+Joel Mull - Do You
+Josh Caffé - Do You Want To Take Me Home (Steffi x Virginia Remix)
+Joluca & Synnhaven - Dominos
+Dub Striker - Don't Call Me
+Boronas - Dreamcatcher
+Djomood & Boreal - Drift Away
+Kristian - Dry Dub
+Stonie Blue & Ben Hixon - DX15
+Chaos In The CBD - Echolocation
+Van Bonn & Upwellings - Emerging Tension
+Genius Of Time - Endless
+The Entertainer - The Entertainer
+Tour-Maubourg & Christophe Salin - Entropy
+Major Hans Friess - Erika
+Skogsberg & Akdogan - Exceptional (Radio Edit)
+David Fritz - Exit Glitch (Radio Edit)
+BeenWell - eyes on me
+To Kool Chris - Electric Avenue
+Lithe - Fall Back
+Whitetrip - Feelin groove
+Absis - Fenix
+The Fock - The Ficus
+Rami - Finé (Ben Hixon Extended Edit)
+Monomotion & Jagger Jazz - Flight Simulator
+Gorje Hewek, Lost Desert & Volen Sentir - Fluminnese (Dub)
+Falko Brocksieper - Frantic Formula
+Don Carlos - Free
+Nico Stojan & Tooker - Frisbee
+Love Over Entropy - Fulmar
+Pawas - Garuda
+DENICE - Get Ready
+Lee Greenwood - God Bless The U.S.A.
+zacattacq - Gonna B
+MCAVOY - GOOD 4 ME
+Wallace - Good Morning
+Paul Rudder - Goodbye Planet
+Invisto - Groove Getter
+Joel Kinnunen - Habitat
+Ptty - Herb
+Hi 2 Hat - Here Once Again (Jizz Remix)
+Frank Alamo - Heureux tous les deux
+Offplan - High
+99WAHALA & MÖWE - Higher
+Subb-an - Higher Frequency
+Leeni - Higher Groove (Markus Homm Remix)
+Robustt - HOME BWOI
+Antonne - House Iz a Feelin
+Belly & Shenseea - How I'm Feelin
+Kathian - How we started living
+sundots - Hurt Me
+M1NT & blnkspc_ - Hybrid
+Lloyd P-White - Hype
+Chaske - I <3 U
+NOIT - I Don't Really Wanna Go
+JAMØ & Ekovus - I Flick My Wrist !! (Ekovus Remix)
+Better than Lex - I Get Up (Radio Edit)
+A2M - I Got Bitches
+Galcher Lustwerk - I Neva Seen (Willow Remix)
+Ackermann - I'll Be Up
+Kawatin - I'm With the Drunken Robot (Reboot's Supasoba Rework)
+Gab Rhome & Francesca Lombardo - I've Made the Bed for You (Francesca Lombardo Remix)
+Evan Baggs - Ideas & Concepts (DJ Qu Remix)
+Jon Dixon - If I Were Kyle
+Tini Gessler - If You Feel
+Alfred Diaz - In My Mind
+Reto Erni - In This Room
+TG - The Incident (Mathew Jonson & Quenum Remix)
+Taavi Tuisk - Incroyable (Mihai Popoviciu Remix)
+Mattias El Mansouri - Inre Dimension
+Inexus - Insanity
+MICHAEL MOUSE - Internet of Things
+Joe Vanditti & Michel Tallè - IPAP
+Tigerskin, Dub Taylor & Korsakow - Irgendein (Mix 1)
+T.Dot - It's a Vibe
+DATSKO - JAGERBOMB
+Yung Profits - Jellyfish Jam
+Dj Wisam - Jesus Christ Is My N***a
+Duke & Jones & Louis Theroux - Jiggle Jiggle
+Zayion McCall & Zay Hilfigerrr - Juju On That Beat
+GAYLE - junebug!
+DJ Psychiatre - Just Here To Get Ya
+Bergsonist - Ketones
+Ela Minus & DJ Python - Kiss U (Ricardo Villalobos Remix)
+Calisienne - LA 2 Paris
+Barış K - La Dame Noir
+Popof & Captain Mustache - La Nuit
+L'Étranger - Laroche (Brayan Rojitas Remix)
+Alex1 - Late Night Trips
+Bernadette Carroll - Laughing on the Outside
+Sixten - Le Mans 1995
+Michel de Hey - Lecture Day
+Vesa-Matti - Lettorikko
+Admn & Mister Joshooa - LFOs Are Tight (Delano Smith Remix)
+ZSS & Laherte - Lift Me Up
+Kaysin & 3Beat - Lift Your Hands
+Hector Zazou & Harold Budd - The Light Gave Us Away (House Mix by Herbert)
+Mike Shannon - Light The Wick (Shampoo Douglas Remix)
+VILLIN - Like That
+ColorJaxx - Lost Times (Mihai Popoviciu Remix)
+Urban Force - Lost Traxx #3 (youANDme Remix)
+Felipe Gordon - The Love
+Saraga - Love and Happiness
+KC Okoye - Loving
+Petals In Sound - Lush (Pete Bandit Remix)
+That Franco & Tripleset - LUV GROOVE
+Los del Río - Macarena (Bayside Boys Remix)
+Big Shaq - Man's Not Hot
+Scott Joplin - Maple Leaf Rag
+Farren Laen - May Day (Priori Remix)
+Music by Kucherov - MHMGA, pt. 18
+Rich NxT - Modern Dialect
+Dennis Cruz - Monkey Business
+Repeat Orchestra - Monks In a Club
+Hypnotic Image - Morphology
+Junior Senior - Move Your Feet
+NothAga & DiscoSmith - Movin
+Anton Kubikov - Muzik
+Ann Marie - My Body
+Habischman - Morse
+Joplyn - NEVER
+eddi shkiper - Never or Again
+Fulbert - Night Ride
+Danny B - Nightrider
+alexgoffline - Nintendo 64
+Mike Pham - No Broke Boys (Radio Edit)
+Mucho Sueño - No Comply
+8D Audio & 8D Tunes - Nova
+Brooklyn Baby - NYC
+Sante Sansone - OBjekt
+Micah Ariss - Obliterate (feat. Chandler Burton)
+The Jubalaires - Oh, Noah
+Julian Jordan - Oldskool
+YokoO & Zone+ - Once I Had It
+Wilda - Only Thing
+Inlie - Only You (feat. Mercy Levett)
+Michal Ho - Oo Oo, Oo
+Frankey & Sandrino - Optical
+Florian Picasso - Origami
+Steal Tapes - Over
+Tomcraft - Overdose
+Tibi Dabo - Overture (Map.ache Remix)
+Vista joi - On the Floor
+Amandra - Pana Ondine
+André Hommen & Manuel Tur - Pantone (Manuel Tur Remix)
+DANZ - Para y Pelea
+Clou D - Paradise
+Else - Paris
+Frivolous - The Persona War
+Harrison BDP - Perspective
+Bonkers - Pilsplaat
+Edward - PINATRA
+POWIS - PLAN B
+Ray Fox - Play House
+Jx.Zero - Playboy
+Shaun Reeves - Playground
+VÎęzë Ãsbæk - Polish Cow
+SEFFIN - POSITION
+Laura BCR - Post Dynamic
+Gensi - Primavera 707 (Decius Remix)
+KONTIGO - Private Love
+Pornbugs - Prudencia
+Joker - Psychedelic Runway
+Alpharock - Pump This Party
+Fedde Le Grand - Put Your Hands up for Detroit (Radio Edit)
+Harunhuba - Quattro Formaggi
+Black Legend & Yves Eaux - Que Rico Es! (Short Mix)
+Romeo Louisa - Rarified Terms (Denyl Brook Remix)
+Kristin Velvet - Rattlesnake
+Dana Ruh - Reach Out For Me
+Nico Lahs - Redemption
+Facelift - Reggie Funk
+The Modernist - Remodernist
+X Ambassadors - Renegades
+javicanx - Repeat After Me
+Derek Carr - Revival
+Andy Martin - Revolution (feat. Lee Scratch Perry) [Turmspringer Remix]
+Closet Yi - Revolver
+The Sons of the Pioneers - Riders In the Sky
+Hotel Garuda - Rush
+Iyaz - Replay
+Jason Derulo - Ridin' Solo
+Fyex - São Paulo
+Tiffy Vera - Say It Right
+Jorge Gonzalez & Wata - Senora Tiene Te (Luciano Remix)
+Olive T - Shimmering and Glimmering (Overland's Macro Minimal Remix)
+Sonny Zamolo - Shine Your Light
+m.o.e - Shoreline Groove
+MPathy - Sickario
+Kartell - Sierra
+MAKS FR - Sofiahouse
+Softable - Soft Rally
+Jérémy Weizman, Ekl!pse, T9 & Alternative Club - Solar Disco
+Fuckpony - Something Else
+Cokejazz - songs we loved (MOLØ Remix)
+Special D. - Speakerslaya (v 2.0)
+Lord Leopard & Little Boots - Spin Back (Tiger Stripes Remix)
+Willow - Squirrel City
+Nukreative - State of Mind (feat. Amega) [Hoj Remix]
+Naten - Steampunk
+Tamir Malka - Stop in My Mind
+Cool Change - Streets of the Bronx
+Lucca Tan & Sammy Alexander - Stronger (Retza Remix)
+Alejandre - Subway
+Arkajo - Surge
+Holy Garage & Roman Flügel - Surprise (Isolée Remix)
+Hutcher & Cecelia - Swept Away
+Kink - Ta (Lawrence Remix)
+Rico Slavic - Taste Your Skin
+Kim Cosmik - Tech Funk
+Traumer - Temple
+Thomas Wood - Third Floor
+A.D. - Through the Clouds
+Oscar Jones - Thylacine
+Cassy - Together
+john claude - Toluca
+Miraclis - Trapped (Audion Dub)
+Magic Flowers & Beni Hana - Tresor
+Amount - Tropical Power (Isolée Remix)
+Dustin Zahn, Radio Slave & Radio Zahn - Twilo
+Joe Davies - Two Hours Earth Room
+Daft Punk - Teachers (Extended Mix)
+Dole & Kom, Ueberdisco & Steve Bug - Ue V2.1 (Steve Bug Remix)
+Arutani - Unfragmented
+Ralph Felix - Uuuuuuuuuuuuuuuuuuuuuu
+s0rrow - unhappy
+Akalex - Vai Cavala
+Elninodiablo - Vaugahyde (John Tejada Remix)
+Monoder - Very Much So
+Dexter Troy - Vintage Emotion (Extended Mix)
+Palace - Vision
+John Heaven - Vocalsita
+ESCE - Waiting
+Ford Affair - Wanna sweat
+Sei A - Warm
+Jasper James - Warped (5am Dub)
+NO BILLS & Snugs - Wasting My Time
+Yolanda Be Cool & DCUP - We No Speak Americano (Radio Edit)
+Cody Wong - What Does It Take
+Fibre Optixx - What Is Love (Priori Dee-Dub Remix)
+Greem Jellyfish - What Is Soap? (Costin Rp Remix)
+Maxsrine - What We All About
+Eversines - Whirlpool
+Nima Gorji & Octave - When the Sun Goes Down
+echochamber & Victoria - You & I (dub)
+Kisk - Your Face (feat. Robert Owens) [SCSI-9 Remix]
+Alex Pervukhin - Zolochiv Untitled
+MM/KM - Zu zweit durch die Alleen
+YOUNG FRESH - 1 Thing Rally
+Marcus Holder - 5 Minutes Before Waking
+
+# Section 2: multi-track underground house/techno artists the old filter kept
+# only because they appeared more than once. Generated from manifest_final.txt
+# after a Deezer genre review; every manifest track by these artists is listed.
+
+Kassian - Actions (Ste Roberts Remix)
+Kassian - Ritz
+Kassian - San Junipero
+PXRKX - ARCADE
+PXRKX - MARLBORO CLUB
+John Tejada - Ashes
+John Tejada - Excursion
+John Tejada - Shattered
+John Tejada - Sheltered (John Tejada's Year Later Mix)
+John Tejada - Wild Ride
+Obskür - Bayside (Radio Edit)
+Obskür - Look Into My Eyes
+Fort Romeau - Be With U
+Fort Romeau - Blue
+Fort Romeau - Every Man Has Your Voice
+Dj Windows 7 - Bellas Artes
+Dj Windows 7 - House Music Till'Death
+Isolée - Con o Sin
+Isolée - Modernation
+Isolée - Pardon My French
+Woodcamp - Eatin' Good
+Woodcamp - Feel Good
+Woodcamp - House Nation
+Dompe - Hard Life
+Dompe - Shakermaker
+Dompe - Turn It Up (Steve Bug Remix)
+Carsten Jost - La Collectionneuse II
+Carsten Jost - VII (Ben Kaczor Remix)
+Carsten Jost - VII (XDB Remix)
+Agosto - Not a Soul Gets Burned
+Agosto - The Way I Hit My
+DJ Minx - Purse First
+DJ Minx - A Walk in the Park (DJ Minx Re - Edit)
+DJ Minx - Walking Tall
+PJAMA SAM - Set This House on Fire
+PJAMA SAM - We'll Be Dancing (To the Rhythm)
+Vard. - Shoreditch
+Vard. - Turismo
+Ludo Lacoste & Flytz - Trippin'
+Ludo Lacoste & Flytz - What's That Called Again
+JONEGO - The Afterparty (Here For You)
+JONEGO - Like This
+JONEGO - Street Cred
+JONEGO - Street Rally
+illexotic - All i want
+illexotic - Treats
+Can U - Another Shot
+Can U - Jet Set
+GL4M - Athabasca
+GL4M - It's All Around
+Yere - AUDI CLUB
+Yere - Better
+Yere - Im Ballin
+Yere - Its All About House Music
+Coco Malente - B-side Mix
+Coco Malente - Lost Files
+prodkuba - BACKUP IN MY POCKET
+prodkuba - Deep When i Creep
+prodkuba - POURIN'
+prodkuba - SHUT IT DOWN
+Philipp Priebe - Behind Their House (Lawrence Remix)
+Philipp Priebe - Quiet Decay
+Shirk - Bird of Prey
+Shirk - Haunted
+LOOPERS - Blaze It Up
+LOOPERS - I'm Heavy
+Bicycle Ride - Booty Drop
+Bicycle Ride - Cosmo-Cadillac
+Bicycle Ride - Dub Racer
+Bicycle Ride - Eight-O-Eight
+Bicycle Ride - Hey Chef!
+Bicycle Ride - Ice Lova
+Bicycle Ride - Look At My Physique
+Bicycle Ride - Midnight Dreamers
+Bicycle Ride - Money
+Bicycle Ride - Motion and Peace
+Bicycle Ride - Pink Countach
+Bicycle Ride - Rally Police
+Bicycle Ride - Tócame
+Bicycle Ride - Treino do Drogadão
+Martinou - Demise
+Martinou - The Offering
+Jay Nessy - DRIFT QUEST 64
+Jay Nessy - HOUSE VODKA
+Sidney Charles - Fearless
+Sidney Charles - Grindin
+Klippans House - Feel My Presence
+Klippans House - French Vanilla
+Klippans House - Lava
+Joey Daniel - The First Agreement
+Joey Daniel - Starting Point
+Theiz - For the Love
+Theiz - Incredible Colours
+Kridelka - House Music
+Kridelka - Working It  (Flytz Remix)
+Chris Woodhouse - HOW DEEP
+Chris Woodhouse - MISS ME
+Chris Woodhouse - This is da fire
+J. Cognitto - Just Yesterday
+J. Cognitto - Running This House
+Falco Nero - La Madrugada Sin Sol
+Falco Nero - Pular
+Falco Nero - Termas del Flaco
+ZARG - Like This
+ZARG - SHIMMY
+Magnus Asberg - Me To
+Magnus Asberg - Sverige Gött Mos
+Dimitris Soukos - Mental Machine
+Dimitris Soukos - Significant Circles
+Ben Kaczor - Odsjaj (LB Honne Legacy Mix)
+Ben Kaczor - Oluja (Christine Benz Remix)
+Lars Lado - Passion
+Lars Lado - Reverie
+prod. DTM - Rally Funk
+prod. DTM - Rally House
+Royal Intention - Reach Out
+Royal Intention - Running Back To You
+Mihai Popoviciu - Station 55
+Mihai Popoviciu - Viper
+Reboot - Tijuana
+Reboot - Unity and Philanthropy
+Smokey Bubblin' B - On the Run
+Smokey Bubblin' B - Poison
+Lonsvnse - Midnight
+Lonsvnse - Vibin
+DJibouti - Cantona
+DJibouti - 1 Thing (DJibouti Dub)
+AstroHertz - Back on You
+AstroHertz - For You
+AstroHertz - I Want (Radio Edit)
+Valdo Tornstrand - Dubbing Out
+Valdo Tornstrand - 210412
+JAYC - Always
+JAYC - You Got the Love
+DJ Izee - Fab (Radio - Edit)
+DJ Izee - Uk (Radio - Edit)
+Lawrence - Aestivation
+Lawrence - Beaver
+Lemtom - Feelin' Alright
+Lemtom - Jiyuh
+Lemtom - Keep It Real
+Lemtom - Namerakana
+Lemtom - Wanna See U

@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+mutagen
+python-multipart
+sse-starlette
+PyYAML
+pytest
+httpx

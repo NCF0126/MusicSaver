@@ -93,54 +93,15 @@
           <h3><span class="step-num">2</span> Where the audio goes</h3>
           <div class="grid">
             <div class="field">
-              <label for="qualityTarget">Playback target</label>
-              <select id="qualityTarget"></select>
-              <small id="qualityTargetHint"></small>
-            </div>
-            <div class="field">
               <label for="outputDir">Output folder</label>
               <input id="outputDir" type="text" value="/home/john/MusicSaver/output" />
             </div>
             <div class="field">
-              <label for="qualityFormat">Format</label>
-              <select id="qualityFormat"></select>
-              <small id="qualityFormatHint"></small>
-            </div>
-            <div class="field">
-              <label for="qualityBitrate">Quality</label>
-              <select id="qualityBitrate"></select>
-              <small>Only tiers that stay audibly transparent on car and headphone playback.</small>
-            </div>
-            <div class="field">
-              <label for="qualitySampleRate">Sample rate</label>
-              <select id="qualitySampleRate"></select>
-              <small id="qualitySampleRateHint"></small>
-            </div>
-            <div class="field">
-              <span>Channels</span>
-              <p id="qualityChannels" class="quality-fixed">Stereo (fixed)</p>
-              <small>16-bit, stereo; there is no bit-depth or channel choice.</small>
+              <label for="preset">Target preset</label>
+              <select id="preset"></select>
+              <small id="presetHint"></small>
             </div>
           </div>
-          <div class="row">
-            <label class="check">
-              <input id="qualityMax" type="checkbox" checked />
-              Best audible quality for this target
-            </label>
-            <span class="muted" id="qualityMaxHint">
-              One click picks the target's highest audibly transparent setting and locks out
-              combinations it cannot play. Uncheck to choose among the target-safe options.
-            </span>
-          </div>
-          <p id="qualityTargetNote" class="quality-policy"></p>
-          <p id="qualitySyncNote" class="quality-policy" hidden></p>
-          <p id="qualitySummary" class="quality-summary"></p>
-          <p id="qualityPolicyNote" class="quality-policy"></p>
-          <p id="qualityStatus" class="inline-error" hidden></p>
-          <details id="qualityHidden" class="tech-details" hidden>
-            <summary>What is not offered, and why</summary>
-            <ul id="qualityHiddenList" class="quality-hidden-list"></ul>
-          </details>
         </div>
 
         <div class="step">
@@ -212,24 +173,15 @@
     <section id="searchPanel" class="panel" role="tabpanel" aria-labelledby="searchTab" hidden>
       <section class="card">
         <p class="panel-intro">
-          Search a catalogue or your own library folder, preview a song, then add it to your
-          library. Downloads still go through the normal job path, so progress and reports work
-          the same way.
+          Search a catalogue, preview a song, then add it to your library. Downloads still go
+          through the normal job path, so progress and reports work the same way.
         </p>
-        <div class="search-modes" role="group" aria-label="Search source">
-          <button id="searchModeCatalogue" class="seg active" type="button" aria-pressed="true">Catalogue</button>
-          <button id="searchModeLibrary" class="seg" type="button" aria-pressed="false">My library</button>
-        </div>
-        <small id="searchSourceHint" class="search-source-hint">
-          Searches an online catalogue and previews through the server.
-        </small>
         <div class="search-bar">
           <input id="searchQuery" type="text" placeholder="Song or artist, e.g. Kendrick Lamar GNX" autocomplete="off" />
           <button id="searchBtn" class="primary" type="button">Search</button>
         </div>
         <p id="searchStatus" class="fmt-status" hidden></p>
         <div id="searchResults" class="search-results"></div>
-        <audio id="searchAudio" class="search-audio" controls preload="none" hidden></audio>
         <div id="searchFooter" class="search-footer" hidden>
           <span id="searchSelected" class="muted">0 selected</span>
           <div class="search-footer-actions">
@@ -248,6 +200,9 @@
         <div id="searchTrackList" class="track-list"></div>
         <p id="searchSummary" class="fmt-status" hidden></p>
       </section>
+
+      <!-- One shared element for every preview. -->
+      <audio id="searchAudio" preload="none"></audio>
     </section>
 
     <!-- ===================== USB drive ===================== -->

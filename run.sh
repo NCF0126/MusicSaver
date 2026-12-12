@@ -2,4 +2,4 @@
 # Start the MusicSaver local web app.
 set -euo pipefail
 cd "$(dirname "$0")"
-exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port "${PORT:-8765}"
+exec .venv/bin/python -m uvicorn app.main:app --host "${HOST:-127.0.0.1}" --port "${PORT:-8765}"

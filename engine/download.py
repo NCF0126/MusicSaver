@@ -10,12 +10,24 @@ Resilience notes
 YouTube periodically breaks a given extraction "client" (the web client is the
 usual casualty) and rate-limits or bot-checks an IP. A download therefore:
 
-1. tries the default client, then a small fallback chain of alternative clients;
+1. tries a PO-token-friendly client set first (the default client set minus
+   ``tv``), then a small fallback chain of alternative clients;
 2. treats a known block/bot-check error as retryable, and can hand off to an
    optional ``rotator`` (a VPN controller with a ``rotate() -> bool`` method)
    to change the egress IP before one final pass.
 
 The rotator is optional; without it the fallback chain still applies.
+
+PO tokens
+---------
+YouTube's bot wall needs a PO token for the extraction client. When the
+``bgutil-ytdlp-pot-provider`` plugin and its local HTTP provider are available,
+every extraction is handed the provider URL (``BGUTIL_BASE_URL``). The client
+order matters: ``default`` minus ``tv`` is the combination that currently gets
+a token and returns audio, while ``web`` crashes inside yt-dlp and ``tv`` fails
+the token flow. A candidate that exposes only video streams (label uploads /
+SABR experiments) is a bad *candidate*: the download loop skips it instead of
+failing the whole track.
 
 Age gates are different
 -----------------------
@@ -73,14 +85,27 @@ MIN_SCORE = 0.62
 # resolved to full metadata before scoring. Kept small: each costs one request.
 MUSIC_DETAIL_FETCH = 3
 
-# None means "let yt-dlp pick its own default client". The rest are fallbacks
-# tried in order when the default raises a block/bot-check error.
-CLIENT_FALLBACKS = (None, "android", "ios", "web_safari", "tv_embedded")
+# Player clients tried in order. The first is the *default* set minus ``tv``:
+# with the bgutil PO-token provider running, that is the only combination that
+# currently survives YouTube's bot wall and yields audio. A bare default set
+# ("Sign in to confirm you're not a bot") and ``tv`` (fails the token flow) do
+# not, ``web`` crashes inside yt-dlp ("cannot access local variable
+# 'new_player_ytcfg'"), and ``mweb`` exposes only SABR video for some uploads.
+CLIENT_FALLBACKS = ("default,-tv", "web_safari", "mweb", "android", "ios")
+
+# The bgutil-ytdlp-pot-provider plugin fetches PO tokens from this HTTP
+# provider. It must be passed on every YouTube extraction, otherwise the
+# default client is bot-checked. Override with BGUTIL_BASE_URL; on a machine
+# without the container the string is inert (the plugin is simply not loaded).
+BGUTIL_BASE_URL = os.environ.get("BGUTIL_BASE_URL", "http://127.0.0.1:4416")
 
 # Errors that indicate YouTube refused the request rather than a bad match.
 # Bot checks / rate limits / SABR are IP- or client-side: rotating the egress
 # IP and/or changing the player client can genuinely help. Age gates are NOT
 # listed here on purpose -- see _AGE_RE and is_age_error().
+# "requested format is not available" also matches _BLOCK_RE, but
+# is_no_audio_format_error() is checked first: that is a candidate problem
+# (label upload / SABR exposing only video), not a client problem.
 _BLOCK_RE = re.compile(
     r"(page needs to be reloaded"
     r"|not a bot"
@@ -98,6 +123,17 @@ _AGE_RE = re.compile(
     r"(sign in to confirm your age"
     r"|confirm your age"
     r"|age[- ]?restricted)",
+    re.IGNORECASE,
+)
+
+# A candidate that exposes only video streams (the label-upload / SABR case)
+# has no audio-only format to select. That is a bad *candidate*, not a failed
+# track: the download loop skips it and moves on.
+_NO_AUDIO_FORMAT_RE = re.compile(
+    r"(requested format is not available"
+    r"|no audio formats? found"
+    r"|no video formats? found"
+    r"|no formats found)",
     re.IGNORECASE,
 )
 
@@ -119,6 +155,10 @@ class AgeRestrictedError(DownloadError):
     """YouTube answered with an age gate: a logged-in session (cookies) is required."""
 
 
+class NoAudioFormatError(DownloadError):
+    """The candidate has no audio-only stream: skip it, do not fail the track."""
+
+
 def is_block_error(exc: BaseException) -> bool:
     """True when an extraction error looks like a block/rate-limit signal.
 
@@ -126,6 +166,11 @@ def is_block_error(exc: BaseException) -> bool:
     rotating the IP or switching player clients cannot fix them.
     """
     return bool(_BLOCK_RE.search(str(exc)))
+
+
+def is_no_audio_format_error(exc: BaseException) -> bool:
+    """True when yt-dlp found the media but no audio-only format to select."""
+    return bool(_NO_AUDIO_FORMAT_RE.search(str(exc)))
 
 
 def is_age_error(exc: BaseException) -> bool:
@@ -366,8 +411,19 @@ def _base_opts(client: Optional[str], cookies=None) -> dict:
     runtime = _js_runtime()
     if runtime:
         opts["js_runtimes"] = runtime
+    # Always hand the PO-token provider URL to the plugin; only the player
+    # client is conditional on a client being requested.
+    extractor_args: dict = {
+        "youtubepot-bgutilhttp": {"base_url": [BGUTIL_BASE_URL]},
+    }
     if client:
-        opts["extractor_args"] = {"youtube": {"player_client": [client]}}
+        # yt-dlp expects one token per list entry ("default", "-tv"), not the
+        # CLI's comma-joined spelling ("default,-tv"): a comma inside a single
+        # entry is treated as an unsupported client and silently dropped.
+        extractor_args["youtube"] = {
+            "player_client": [part.strip() for part in client.split(",") if part.strip()]
+        }
+    opts["extractor_args"] = extractor_args
     opts.update(_cookie_opts(cookies))
     return opts
 
@@ -401,6 +457,9 @@ def _with_client_fallback(fn, rotator=None, cookies=None, cookie_fn=None):
       not the IP. Without cookies it raises ``AgeRestrictedError`` on the first
       hit; with cookies the same client is retried exactly once through
       ``cookie_fn`` (which applies the cookies), then fails the same way.
+    - **No audio-only format**: the candidate itself is unusable (label upload /
+      SABR), so it is not a client problem: re-raise at once and let the
+      download loop advance to the next candidate.
     - **Block/bot-check/rate-limit**: walks the chain, rotates the egress IP
       once when a rotator is available, and retries the chain a second time.
     - **Anything else**: re-raised immediately (a bad match or a genuine
@@ -427,6 +486,10 @@ def _with_client_fallback(fn, rotator=None, cookies=None, cookie_fn=None):
                                 f"{AGE_HINT} (cookie retry failed: {retry_exc})"
                             ) from retry_exc
                     raise AgeRestrictedError(f"{AGE_HINT} (YouTube said: {exc})") from exc
+                if is_no_audio_format_error(exc):
+                    # The candidate, not the client, is at fault: do not burn
+                    # the rest of the chain on it.
+                    raise
                 if not is_block_error(exc):
                     raise
         if attempt == 0 and _safe_rotate(rotator):
@@ -461,7 +524,7 @@ def _music_candidates(
     YouTube Music's search page exposes the album recording and its real
     metadata (``track``/``artist``/``album``) — the exact opposite of a music
     video, which is frequently a clean, effect-laden edit. The flat search gives
-    only titles/ids; the best few are resolved in ``_best_candidate``.
+    only titles/ids; the best few are resolved in ``_ranked_candidates``.
     """
     if yt_dlp is None:
         return []
@@ -584,17 +647,22 @@ def _candidate_details(
     }
 
 
-def _best_candidate(
+def _ranked_candidates(
     track: Track,
     limit: int,
     client: Optional[str],
     cookies=None,
     catalogue: Optional[TrackMetadata] = None,
     allow_user_uploads: bool = False,
-) -> Optional[dict]:
+) -> List[dict]:
+    """Every acceptable candidate, best first.
+
+    The download loop walks this list so a candidate with no audio-only stream
+    can be skipped without failing the track.
+    """
     candidates = search_candidates(track, limit=limit, client=client, cookies=cookies)
     if not candidates:
-        return None
+        return []
 
     scored = sorted(
         (
@@ -623,7 +691,7 @@ def _best_candidate(
 
     acceptable = [(score, cand) for score, cand in enriched if score >= MIN_SCORE]
     if not acceptable:
-        return None
+        return []
 
     def rank(item) -> tuple:
         score, cand = item
@@ -637,8 +705,22 @@ def _best_candidate(
         )
         return (verified, _SOURCE_TIER.get(kind, 0), score)
 
-    best_score, best = max(acceptable, key=rank)
-    return {**best, "score": round(best_score, 3)}
+    ranked = sorted(acceptable, key=rank, reverse=True)
+    return [{**cand, "score": round(score, 3)} for score, cand in ranked]
+
+
+def _best_candidate(
+    track: Track,
+    limit: int,
+    client: Optional[str],
+    cookies=None,
+    catalogue: Optional[TrackMetadata] = None,
+    allow_user_uploads: bool = False,
+) -> Optional[dict]:
+    ranked = _ranked_candidates(
+        track, limit, client, cookies, catalogue, allow_user_uploads
+    )
+    return ranked[0] if ranked else None
 
 
 def best_candidate(
@@ -684,6 +766,10 @@ def _download_candidate(
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(cand["url"], download=True) or {}
     except Exception as exc:  # noqa: BLE001
+        if is_no_audio_format_error(exc):
+            raise NoAudioFormatError(
+                f"no audio-only format for candidate {cand.get('id')}: {exc}"
+            ) from exc
         raise DownloadError(f"download failed: {exc}") from exc
 
     path: Optional[str] = None
@@ -733,6 +819,10 @@ def download_track_info(
     duration, so a video with a long intro can never slip through on metadata
     alone.  Raises DownloadError / AgeRestrictedError as before.
 
+    Candidate with no audio-only stream (label upload / SABR) is a *candidate*
+    failure: the next-ranked candidate is tried, and the track only fails when
+    every acceptable candidate is exhausted.
+
     The "yt-dlp is not installed" error is raised by ``search_candidates``
     instead of being checked here, so tests that replace the search/download
     functions still exercise this function's own logic (and production still
@@ -742,7 +832,7 @@ def download_track_info(
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     def _find(client, cookie_setting=None):
-        return best_candidate(
+        return _ranked_candidates(
             track,
             limit=SEARCH_LIMIT,
             client=client,
@@ -751,27 +841,43 @@ def download_track_info(
             allow_user_uploads=allow_user_uploads,
         )
 
-    cand = _with_client_fallback(
+    ranked = _with_client_fallback(
         lambda client: _find(client),
         rotator=rotator,
         cookies=cookies,
         cookie_fn=lambda client: _find(client, cookies),
     )
-    if cand is None:
+    if not ranked:
         return None
 
-    def _fetch(client, cookie_setting=None):
+    def _fetch(cand, client, cookie_setting=None):
         return _download_candidate(
             cand, dest_dir, timeout, client, cookies=cookie_setting
         )
 
-    path = _with_client_fallback(
-        lambda client: _fetch(client),
-        rotator=rotator,
-        cookies=cookies,
-        cookie_fn=lambda client: _fetch(client, cookies),
-    )
-    if path is None:
+    path: Optional[Path] = None
+    cand: Optional[dict] = None
+    for option in ranked:
+        try:
+            path = _with_client_fallback(
+                lambda client: _fetch(option, client),
+                rotator=rotator,
+                cookies=cookies,
+                cookie_fn=lambda client: _fetch(option, client, cookies),
+            )
+        except NoAudioFormatError as exc:
+            log.info(
+                "skipping candidate %s for %s: no audio-only format (%s)",
+                option.get("id"),
+                track.label(),
+                exc,
+            )
+            path = None
+            continue
+        if path is not None:
+            cand = option
+            break
+    if path is None or cand is None:
         return None
 
     # Defence in depth: the candidate's advertised duration can lie (or be

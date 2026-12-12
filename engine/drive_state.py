@@ -29,9 +29,7 @@ STATE_VERSION = 1
 # Preference key: skip songs that were already delivered to another drive.
 REMEMBER_PREVIOUS = "remember_previous_drives"
 
-# Preference key: songs per drive. 700 is MusicSaver's conservative entry budget
-# for cheap flash and the head unit's indexer, not the car's published ceiling
-# (the 2010 TSX nav manual lists 700 folders / 15,000 files for this CU2 unit).
+# Preference key: how many songs go on one drive.  700 is the published limit;
 # 692 leaves eight directory entries spare for the Disc folders, for anyone who
 # wants to be certain the unit is not counting folders against the file limit.
 SONG_CAP = "max_songs"

@@ -47,7 +47,7 @@ def test_client_fallback_retries_then_succeeds():
 
     def attempt(client):
         seen.append(client)
-        if client in (None, "android"):
+        if client in ("default,-tv", "web_safari", "mweb", "android"):
             raise RuntimeError("ERROR: The page needs to be reloaded.")
         return "ok"
 
@@ -85,6 +85,22 @@ def test_client_fallback_does_not_swallow_real_errors():
         assert "space" in str(exc)
     else:  # pragma: no cover - the assert above is the real check
         raise AssertionError("expected the real error to propagate")
+
+
+def test_client_order_is_po_token_friendly():
+    # "default" minus "tv" is the only set that clears the bot wall with the
+    # bgutil PO-token provider; keep it first and keep the known-bad clients out.
+    assert download.CLIENT_FALLBACKS == (
+        "default,-tv",
+        "web_safari",
+        "mweb",
+        "android",
+        "ios",
+    )
+    assert download.CLIENT_FALLBACKS[0] == "default,-tv"
+    # Bare default is bot-walled; "web" crashes inside yt-dlp.
+    assert None not in download.CLIENT_FALLBACKS
+    assert "web" not in download.CLIENT_FALLBACKS
 
 
 # -- age gates: recognised, never rotated, fail fast ---------------------------
@@ -134,7 +150,7 @@ def test_age_error_does_not_rotate_and_fails_fast():
         download._with_client_fallback(attempt, rotator=rotator)
 
     assert rotator.n == 0  # not an IP problem: never rotate
-    assert seen == [None]  # fail fast instead of walking the 5-client chain
+    assert seen == [download.CLIENT_FALLBACKS[0]]  # fail fast, do not walk the chain
     assert "age-restricted" in str(excinfo.value)  # actionable hint for the user
 
 
@@ -160,8 +176,8 @@ def test_age_error_retries_once_with_cookies_and_no_rotation():
 
     assert result == "ok"
     assert rotator.n == 0
-    assert seen == [None]  # exactly one plain attempt
-    assert cookie_calls == [None]  # retried the same client, not the next one
+    assert seen == [download.CLIENT_FALLBACKS[0]]  # exactly one plain attempt
+    assert cookie_calls == [download.CLIENT_FALLBACKS[0]]  # same client, retried
 
 
 def test_age_error_with_persistent_gate_still_fails_fast():
@@ -213,6 +229,33 @@ def test_base_opts_has_no_cookie_keys_when_unset():
     opts = download._base_opts(None)
     assert "cookiesfrombrowser" not in opts
     assert "cookiefile" not in opts
+
+
+# -- PO tokens: provider URL always passed, client order is token-friendly -----
+
+
+def test_base_opts_always_passes_the_pot_provider():
+    expected = {"base_url": [download.BGUTIL_BASE_URL]}
+    for client in download.CLIENT_FALLBACKS + (None,):
+        opts = download._base_opts(client)
+        assert opts["extractor_args"]["youtubepot-bgutilhttp"] == expected
+
+    opts = download._base_opts("default,-tv")
+    # yt-dlp wants one client token per list entry; "default,-tv" in one
+    # element is reported as an unsupported client and silently dropped.
+    assert opts["extractor_args"]["youtube"]["player_client"] == ["default", "-tv"]
+    # No client requested -> let yt-dlp pick its own, but still send the token URL.
+    no_client = download._base_opts(None)
+    assert "youtube" not in no_client["extractor_args"]
+    assert "youtubepot-bgutilhttp" in no_client["extractor_args"]
+
+
+def test_pot_provider_base_url_is_configurable(monkeypatch):
+    monkeypatch.setattr(download, "BGUTIL_BASE_URL", "http://10.0.0.5:9999")
+    opts = download._base_opts("default,-tv")
+    assert opts["extractor_args"]["youtubepot-bgutilhttp"]["base_url"] == [
+        "http://10.0.0.5:9999"
+    ]
 
 
 def _install_fake_ytdlp(monkeypatch, tmp_path, *, honour_cookies=True, output_name="abc.m4a"):
@@ -539,6 +582,76 @@ def test_download_track_info_reports_source_kind(monkeypatch, tmp_path):
     # The stable path-only API still works through the same code path.
     path = download.download_track(track, tmp_path / "dest", catalogue=catalogue)
     assert path == output
+
+
+# -- no audio-only format: a candidate failure, never a track failure ---------
+
+
+def test_download_candidate_reports_missing_audio_format_as_candidate_error(
+    monkeypatch, tmp_path
+):
+    class FakeYouTubeDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return False
+
+        def extract_info(self, url, download=False):
+            raise RuntimeError(
+                "ERROR: Requested format is not available. Use --list-formats"
+            )
+
+    monkeypatch.setattr(download, "yt_dlp", types.SimpleNamespace(YoutubeDL=FakeYouTubeDL))
+    with pytest.raises(download.NoAudioFormatError):
+        download._download_candidate(
+            {"id": "abc", "url": "https://youtu.be/abc"},
+            tmp_path,
+            10,
+            "default,-tv",
+        )
+
+
+def test_candidate_without_audio_formats_falls_through_to_the_next(monkeypatch, tmp_path):
+    track = Track(title="Song", artist="Artist")
+    video_only = _music_candidate(
+        id="video-only",
+        title="Artist - Song",
+        uploader="Artist - Topic",
+        artist="Artist",
+        duration=210,
+    )
+    audio = _music_candidate(
+        id="audio",
+        title="Artist - Song",
+        uploader="Artist - Topic",
+        artist="Artist",
+        duration=210,
+    )
+    _use_candidates(monkeypatch, [video_only, audio])
+
+    output = tmp_path / "audio.m4a"
+    attempted = []
+
+    def fake_download(cand, dest_dir, timeout, client, cookies=None):
+        attempted.append(cand["id"])
+        if cand["id"] == "video-only":
+            raise download.NoAudioFormatError("Requested format is not available")
+        output.write_bytes(b"fake-audio")
+        return output
+
+    monkeypatch.setattr(download, "_download_candidate", fake_download)
+    info = download.download_track_info(track, tmp_path / "dest")
+
+    assert info is not None
+    assert info["candidate"]["id"] == "audio"
+    assert info["path"] == output
+    # The video-only candidate costs exactly one attempt (no client chain burn)
+    # and the next candidate is tried instead of failing the whole track.
+    assert attempted == ["video-only", "audio"]
 
 
 def test_live_upload_is_not_the_studio_recording(monkeypatch):

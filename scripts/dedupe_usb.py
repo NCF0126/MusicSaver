@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Remove duplicate songs from a drive and (optionally) refill it with unique ones.
 
-The drive is rebuilt in MusicSaver's conservative layout: ``Disc NN/Artist -
-Song.mp3`` with at most 99 files per folder and 700 total entries.  That budget
-is an app safety margin, not the unit's published ceiling (the 2010 TSX nav
-manual lists 700 folders / 15,000 files; see README).  Files that are already on
-the stick are *moved* into place (metadata-only on the same FAT volume), so a
+The drive is rebuilt as the head unit expects it: ``Disc NN/Artist - Song.mp3``
+with at most 99 files per folder and 700 files in total.  Files that are already
+on the stick are *moved* into place (metadata-only on the same FAT volume), so a
 rebuild only writes the songs that are genuinely missing.
 
     # look only (nothing on the drive is moved or deleted)
@@ -14,7 +12,7 @@ rebuild only writes the songs that are genuinely missing.
     # delete duplicates, keep the drive at its current size
     python scripts/dedupe_usb.py --usb /media/john/ACURA_TSX --apply
 
-    # delete duplicates and top the drive up to the app's 700-entry budget
+    # delete duplicates and top the drive up to 700 unique songs
     python scripts/dedupe_usb.py --usb /media/john/ACURA_TSX --output output \\
         --apply --fill --order-file .dedupe/order.txt
 

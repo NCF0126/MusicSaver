@@ -1,31 +1,18 @@
 const $ = (id) => document.getElementById(id);
 
+let PRESETS = {};
 let _counts = { total: 0, processed: 0, completed: 0, failed: 0 };
 let activeJobId = null;
 // Which tab the header job pill should open when clicked.
 let jobPillTab = "convert";
 
-// Audio quality chooser state: everything the selects offer comes from
-// /api/audio/options, which only lists perceptually justified options.
-let QUALITY_OPTIONS = null;
-let QUALITY_SELECTION = { codec: "", bitrate_kbps: 0, sample_rate: 0 };
-// Playback path and the "best audible" lock. The server sends one matrix per
-// target; the UI never invents a format or an incompatible combination.
-let QUALITY_TARGET = "usb";
-let QUALITY_MAX = true;
-
 // Search tab state.
-let SEARCH_MODE = "catalogue";
 let SEARCH_RESULTS = [];
 let SEARCH_SELECTED = new Set();
 let SEARCH_OWNED = new Set();
 let SEARCH_PLAYING_ID = null;
 let SEARCH_COUNTS = { total: 0, processed: 0, completed: 0, failed: 0 };
 let activeSearchJobId = null;
-
-function isLibrarySearch() {
-  return SEARCH_MODE === "library";
-}
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -85,12 +72,23 @@ async function init() {
     $("health").className = "health bad";
   }
 
-  await loadQualityOptions();
-  $("qualityTarget").addEventListener("change", onQualityTargetChange);
-  $("qualityFormat").addEventListener("change", onQualityFormatChange);
-  $("qualityBitrate").addEventListener("change", onQualityBitrateChange);
-  $("qualitySampleRate").addEventListener("change", onQualitySampleRateChange);
-  $("qualityMax").addEventListener("change", onQualityMaxChange);
+  try {
+    const p = await (await fetch("/api/presets")).json();
+    for (const preset of p.presets) PRESETS[preset.id] = preset;
+    const sel = $("preset");
+    sel.innerHTML = "";
+    for (const preset of p.presets) {
+      const opt = document.createElement("option");
+      opt.value = preset.id;
+      opt.textContent = preset.name;
+      if (preset.id === p.default) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener("change", updatePresetHint);
+    updatePresetHint();
+  } catch (e) {
+    console.error("presets failed", e);
+  }
 
   // Tab navigation
   for (const tab of document.querySelectorAll(".tab")) {
@@ -103,8 +101,6 @@ async function init() {
   $("cancelBtn").addEventListener("click", cancelJob);
 
   // Search tab
-  $("searchModeCatalogue").addEventListener("click", () => setSearchMode("catalogue"));
-  $("searchModeLibrary").addEventListener("click", () => setSearchMode("library"));
   $("searchBtn").addEventListener("click", runSearch);
   $("searchQuery").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -900,312 +896,12 @@ async function doUsbFormat() {
   }
 }
 
-/* ============================ audio quality ============================ */
-
-function setQualityStatus(text) {
-  const el = $("qualityStatus");
-  if (!el) return;
-  el.hidden = !text;
-  el.textContent = text || "";
-}
-
-function qualityTargets() {
-  const targets = (QUALITY_OPTIONS && QUALITY_OPTIONS.targets) || [];
-  if (targets.length) return targets;
-  // Backward-compatible fallback: a server that only returns one matrix.
-  if (QUALITY_OPTIONS && Array.isArray(QUALITY_OPTIONS.codecs)) {
-    return [{
-      id: "usb",
-      label: "USB flash drive — 2011 TSX",
-      description: "Files on a FAT32 stick, decoded by the car.",
-      best: QUALITY_OPTIONS.default || {},
-      note: "",
-      sync_note: "",
-      codecs: QUALITY_OPTIONS.codecs,
-      hidden: QUALITY_OPTIONS.hidden || [],
-    }];
-  }
-  return [];
-}
-
-function qualityTargetMeta() {
-  const targets = qualityTargets();
-  return targets.find((target) => target.id === QUALITY_TARGET) || targets[0] || null;
-}
-
-function qualityCodecs() {
-  const target = qualityTargetMeta();
-  return (target && target.codecs) || (QUALITY_OPTIONS && QUALITY_OPTIONS.codecs) || [];
-}
-
-function qualityCodec() {
-  return qualityCodecs().find((codec) => codec.id === QUALITY_SELECTION.codec) || null;
-}
-
-function qualitySampleRateMeta(hz) {
-  if (!QUALITY_OPTIONS) return null;
-  return (QUALITY_OPTIONS.sample_rates || []).find(
-    (rate) => Number(rate.hz) === Number(hz)
-  ) || null;
-}
-
-function qualityPayload() {
-  return {
-    target: QUALITY_TARGET,
-    codec: QUALITY_SELECTION.codec,
-    bitrate_kbps: Number(QUALITY_SELECTION.bitrate_kbps) || 0,
-    sample_rate: Number(QUALITY_SELECTION.sample_rate) || 0,
-  };
-}
-
-/**
- * The target's one-click "best audible" selection. It is the highest tier the
- * target can play that still has a human-distinguishable benefit; the server's
- * hidden list explains why the hardware's numeric maximum (MP3 320, ALAC) is
- * deliberately not offered.
- */
-function applyTargetBest() {
-  const target = qualityTargetMeta();
-  const best = target && target.best;
-  if (!best) return;
-  const codecs = qualityCodecs();
-  if (best.codec && codecs.some((codec) => codec.id === best.codec)) {
-    QUALITY_SELECTION.codec = best.codec;
-  }
-  if (best.bitrate_kbps) {
-    QUALITY_SELECTION.bitrate_kbps = Number(best.bitrate_kbps) || 0;
-  }
-  if (best.sample_rate) {
-    QUALITY_SELECTION.sample_rate = Number(best.sample_rate) || 0;
-  }
-  reconcileQualitySelection();
-}
-
-function addOption(select, value, label) {
-  const option = document.createElement("option");
-  option.value = String(value);
-  option.textContent = label;
-  select.appendChild(option);
-  return option;
-}
-
-function bitrateChoices(codec) {
-  return (codec.bitrates || []).map((tier) =>
-    typeof tier === "object" ? tier : { kbps: Number(tier), label: `${tier} kbps` }
-  );
-}
-
-function sampleRateChoices(codec) {
-  return (codec.sample_rates || []).map((hz) => {
-    const meta = qualitySampleRateMeta(hz);
-    return { hz: Number(hz), label: meta ? meta.label : `${hz} Hz` };
-  });
-}
-
-/**
- * Keep the current selection valid for the selected codec. A format switch can
- * drop a bitrate tier or a sample rate (WMA, for example, offers no 48 kHz), so
- * an invalid pairing is corrected before it is ever rendered.
- */
-function reconcileQualitySelection() {
-  const codecs = qualityCodecs();
-  if (!codecs.length) return;
-  if (!codecs.some((codec) => codec.id === QUALITY_SELECTION.codec)) {
-    QUALITY_SELECTION.codec = codecs[0].id;
-  }
-  const codec = qualityCodec();
-  if (!codec) return;
-  const bitrates = bitrateChoices(codec).map((tier) => Number(tier.kbps));
-  if (!bitrates.includes(Number(QUALITY_SELECTION.bitrate_kbps))) {
-    QUALITY_SELECTION.bitrate_kbps = Number(codec.recommended_bitrate_kbps)
-      || bitrates[bitrates.length - 1] || 0;
-  }
-  const rates = sampleRateChoices(codec).map((rate) => rate.hz);
-  const targetBest = (qualityTargetMeta() || {}).best || {};
-  const fallback = Number(targetBest.sample_rate)
-    || Number((QUALITY_OPTIONS.default || {}).sample_rate) || 0;
-  if (!rates.includes(Number(QUALITY_SELECTION.sample_rate))) {
-    QUALITY_SELECTION.sample_rate = rates.includes(fallback) ? fallback : rates[0];
-  }
-}
-
-function renderQualityOptions() {
-  const formatSelect = $("qualityFormat");
-  const bitrateSelect = $("qualityBitrate");
-  const rateSelect = $("qualitySampleRate");
-  if (!formatSelect || !bitrateSelect || !rateSelect) return;
-
-  const targets = qualityTargets();
-  const targetSelect = $("qualityTarget");
-  if (targetSelect) {
-    targetSelect.innerHTML = "";
-    for (const target of targets) addOption(targetSelect, target.id, target.label);
-    if (!targets.some((target) => target.id === QUALITY_TARGET) && targets.length) {
-      QUALITY_TARGET = targets[0].id;
-    }
-    targetSelect.value = QUALITY_TARGET;
-    targetSelect.disabled = !targets.length;
-  }
-
-  const target = qualityTargetMeta();
-  const targetHint = $("qualityTargetHint");
-  if (targetHint) targetHint.textContent = target ? target.description || "" : "";
-  const targetNote = $("qualityTargetNote");
-  if (targetNote) targetNote.textContent = target ? target.note || "" : "";
-  const syncNote = $("qualitySyncNote");
-  if (syncNote) {
-    syncNote.hidden = !(target && target.sync_note);
-    syncNote.textContent = target ? target.sync_note || "" : "";
-  }
-
-  const maxToggle = $("qualityMax");
-  if (maxToggle) maxToggle.checked = QUALITY_MAX;
-  if (QUALITY_MAX) applyTargetBest();
-  else reconcileQualitySelection();
-
-  const choices = qualityCodecs();
-  formatSelect.innerHTML = "";
-  for (const codec of choices) addOption(formatSelect, codec.id, codec.label);
-  formatSelect.value = QUALITY_SELECTION.codec;
-  formatSelect.disabled = QUALITY_MAX || !choices.length;
-
-  const codec = qualityCodec();
-  bitrateSelect.innerHTML = "";
-  rateSelect.innerHTML = "";
-  if (!codec) {
-    bitrateSelect.disabled = true;
-    rateSelect.disabled = true;
-    updateQualityPresentation();
-    return;
-  }
-
-  const tiers = bitrateChoices(codec);
-  const rates = sampleRateChoices(codec);
-  bitrateSelect.disabled = QUALITY_MAX || !tiers.length;
-  rateSelect.disabled = QUALITY_MAX || !rates.length;
-
-  for (const tier of tiers) {
-    addOption(bitrateSelect, tier.kbps, tier.label || `${tier.kbps} kbps`);
-  }
-  bitrateSelect.value = String(QUALITY_SELECTION.bitrate_kbps);
-
-  for (const rate of rates) {
-    addOption(rateSelect, rate.hz, rate.label);
-  }
-  rateSelect.value = String(QUALITY_SELECTION.sample_rate);
-
-  updateQualityPresentation();
-}
-
-function updateQualityPresentation() {
-  const codec = qualityCodec();
-  if (!codec) return;
-  const target = qualityTargetMeta();
-  const kbps = Number(QUALITY_SELECTION.bitrate_kbps) || 0;
-  const rate = qualitySampleRateMeta(QUALITY_SELECTION.sample_rate);
-  const rateLabel = rate ? rate.label : `${QUALITY_SELECTION.sample_rate} Hz`;
-  // 4 minutes at a constant bitrate; 1 kbps for 4 min is 0.03 MB.
-  const mb = (kbps * 4 * 60) / 8 / 1000;
-  const prefix = target ? `${target.label} · ` : "";
-  $("qualitySummary").textContent =
-    `${prefix}${codec.label} · ${kbps} kbps · ${rateLabel} · stereo · ` +
-    `≈${mb.toFixed(1)} MB per 4-minute song`;
-  $("qualityFormatHint").textContent = codec.note || "";
-  $("qualitySampleRateHint").textContent = rate ? rate.note || "" : "";
-
-  const policy = (QUALITY_OPTIONS && QUALITY_OPTIONS.policy) || {};
-  $("qualityPolicyNote").textContent =
-    "Only the selected target's playable options are shown; incompatible " +
-    "combinations are locked out. " +
-    (policy.statement || "");
-  renderHiddenQualityOptions();
-}
-
-/**
- * Render the server's explanations for the options it deliberately omits.
- * The omitted labels themselves come from the payload — the UI never defines
- * a hidden setting itself, so one can never become selectable.
- */
-function renderHiddenQualityOptions() {
-  const details = $("qualityHidden");
-  const list = $("qualityHiddenList");
-  if (!details || !list) return;
-  const target = qualityTargetMeta();
-  const hidden = (target && target.hidden)
-    || (QUALITY_OPTIONS && QUALITY_OPTIONS.hidden)
-    || [];
-  list.innerHTML = "";
-  details.hidden = !hidden.length;
-  for (const item of hidden) {
-    const li = document.createElement("li");
-    const name = document.createElement("strong");
-    name.textContent = item.option || "";
-    const reason = document.createElement("span");
-    reason.textContent = item.reason ? ` — ${item.reason}` : "";
-    li.append(name, reason);
-    list.appendChild(li);
-  }
-}
-
-function onQualityFormatChange() {
-  QUALITY_SELECTION.codec = $("qualityFormat").value;
-  reconcileQualitySelection();
-  renderQualityOptions();
-}
-
-function onQualityBitrateChange() {
-  QUALITY_SELECTION.bitrate_kbps = Number($("qualityBitrate").value) || 0;
-  updateQualityPresentation();
-}
-
-function onQualitySampleRateChange() {
-  QUALITY_SELECTION.sample_rate = Number($("qualitySampleRate").value) || 0;
-  updateQualityPresentation();
-}
-
-function onQualityTargetChange() {
-  QUALITY_TARGET = $("qualityTarget").value;
-  if (QUALITY_MAX) applyTargetBest();
-  else reconcileQualitySelection();
-  renderQualityOptions();
-}
-
-function onQualityMaxChange() {
-  QUALITY_MAX = $("qualityMax").checked;
-  if (QUALITY_MAX) applyTargetBest();
-  renderQualityOptions();
-}
-
-async function loadQualityOptions() {
-  setQualityStatus("Loading audio quality options...");
-  try {
-    const resp = await fetch("/api/audio/options");
-    const data = await resp.json().catch(() => ({}));
-    const hasTargets = Array.isArray(data.targets) && data.targets.length;
-    const hasCodecs = Array.isArray(data.codecs) && data.codecs.length;
-    if (!resp.ok || (!hasTargets && !hasCodecs)) {
-      const detail = data && data.detail;
-      throw new Error(
-        typeof detail === "string" ? detail : `HTTP ${resp.status}`
-      );
-    }
-    QUALITY_OPTIONS = data;
-    QUALITY_TARGET = data.default_target
-      || (hasTargets ? data.targets[0].id : "usb");
-    QUALITY_MAX = true;
-    const target = qualityTargetMeta();
-    const defaults = (target && target.best) || data.default || {};
-    QUALITY_SELECTION = {
-      codec: defaults.codec || (qualityCodecs()[0] || {}).id || "",
-      bitrate_kbps: Number(defaults.bitrate_kbps) || 0,
-      sample_rate: Number(defaults.sample_rate) || 0,
-    };
-    reconcileQualitySelection();
-    renderQualityOptions();
-    setQualityStatus("");
-  } catch (e) {
-    setQualityStatus("Could not load audio quality options: " + e.message);
-  }
+function updatePresetHint() {
+  const preset = PRESETS[$("preset").value];
+  if (!preset) return;
+  const rate = preset.bitrate ? preset.bitrate : "lossless";
+  const ext = preset.extension.toUpperCase();
+  $("presetHint").textContent = `${ext} · ${rate} · ${preset.sample_rate / 1000} kHz · ${preset.folder_template}`;
 }
 
 /* ============================ convert ============================ */
@@ -1455,22 +1151,14 @@ async function cancelJob() {
 async function startJob() {
   showStartError("");
   showCurationState(null);
-  if (!QUALITY_OPTIONS) {
-    showStartError("Audio quality options are still loading. Try again in a moment.");
-    return;
-  }
   const fd = csvFormData();
   if (!fd.has("csv") && !fd.has("csv_path")) {
     showStartError("Choose a playlist file or a path on this computer first.");
     return;
   }
-  const quality = qualityPayload();
   fd.append("source_dir", $("sourceDir").value.trim());
   fd.append("output_dir", $("outputDir").value.trim());
-  fd.append("target", quality.target);
-  fd.append("codec", quality.codec);
-  fd.append("bitrate_kbps", String(quality.bitrate_kbps));
-  fd.append("sample_rate", String(quality.sample_rate));
+  fd.append("preset", $("preset").value);
   fd.append("enable_download", $("enableDownload").checked ? "true" : "false");
   fd.append("transfer_to_usb", $("transferToUsb").checked ? "true" : "false");
   fd.append("rotate_ip", $("rotateIp").checked ? "true" : "false");
@@ -1500,36 +1188,6 @@ async function startJob() {
 
 /* ============================ search ============================ */
 
-function setSearchMode(mode) {
-  if (mode !== "catalogue" && mode !== "library") return;
-  const changed = mode !== SEARCH_MODE;
-  SEARCH_MODE = mode;
-  const buttons = {
-    catalogue: "searchModeCatalogue",
-    library: "searchModeLibrary",
-  };
-  for (const [key, id] of Object.entries(buttons)) {
-    const button = $(id);
-    if (!button) continue;
-    const active = key === mode;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", active ? "true" : "false");
-  }
-  $("searchQuery").placeholder = isLibrarySearch()
-    ? "Song, artist, album or folder in your library"
-    : "Song or artist, e.g. Kendrick Lamar GNX";
-  $("searchSourceHint").textContent = isLibrarySearch()
-    ? "Searches the Output folder from the Convert tab and plays files straight from disk."
-    : "Searches an online catalogue and previews through the server.";
-  if (!changed) return;
-  stopSearchPreview();
-  SEARCH_RESULTS = [];
-  SEARCH_SELECTED.clear();
-  SEARCH_OWNED.clear();
-  renderSearchResults();
-  setSearchStatus("");
-}
-
 function setSearchStatus(text) {
   const el = $("searchStatus");
   if (!text) {
@@ -1554,36 +1212,6 @@ function searchMetaText(row) {
   if (row.year) parts.push(String(row.year));
   if (row.duration_s) parts.push(formatSearchDuration(row.duration_s));
   return parts.join(" | ");
-}
-
-/** Library rows: album | duration | bitrate | size (fields the scan provides). */
-function libraryMetaText(row) {
-  const parts = [];
-  if (row.album) parts.push(row.album);
-  if (row.duration_s) parts.push(formatSearchDuration(row.duration_s));
-  const bitrate = Number(row.bitrate);
-  if (bitrate > 0) parts.push(`${Math.round(bitrate / 1000)} kbps`);
-  if (row.size_bytes) parts.push(formatBytes(row.size_bytes));
-  return parts.join(" | ");
-}
-
-function rowMetaText(row) {
-  return isLibrarySearch() ? libraryMetaText(row) : searchMetaText(row);
-}
-
-/** True when a row can be played: local files use audio_url, catalogue rows preview_url. */
-function previewAvailable(row) {
-  return Boolean(row.audio_url || row.preview_url);
-}
-
-function rowPreviewSource(row) {
-  if (row.audio_url) return row.audio_url;
-  if (row.preview_url) {
-    // The browser never sees the remote URL: it goes through this server's
-    // SSRF-guarded preview proxy.
-    return "/api/preview?src=" + encodeURIComponent(row.preview_url);
-  }
-  return "";
 }
 
 function artPlaceholder(text) {
@@ -1631,21 +1259,20 @@ function stopSearchPreview() {
   if (!audio.paused) audio.pause();
   audio.removeAttribute("src");
   audio.load();
-  audio.hidden = true;
   setSearchPlaying(null);
 }
 
 function toggleSearchPreview(row) {
-  const source = rowPreviewSource(row);
-  if (!source) return;
+  if (!row.preview_url) return;
   const audio = $("searchAudio");
   if (SEARCH_PLAYING_ID === row.id) {
     stopSearchPreview();
     return;
   }
   audio.pause();
-  audio.hidden = false;
-  audio.src = source;
+  // The browser never sees the remote URL: it goes through this server's
+  // SSRF-guarded preview proxy.
+  audio.src = "/api/preview?src=" + encodeURIComponent(row.preview_url);
   setSearchPlaying(row.id);
   audio.play().catch(() => {
     stopSearchPreview();
@@ -1657,7 +1284,6 @@ function renderSearchResults() {
   const list = $("searchResults");
   list.innerHTML = "";
   const footer = $("searchFooter");
-  const libraryMode = isLibrarySearch();
   if (!SEARCH_RESULTS.length) {
     footer.hidden = true;
     return;
@@ -1665,7 +1291,7 @@ function renderSearchResults() {
   for (const row of SEARCH_RESULTS) {
     const item = document.createElement("div");
     item.className = "search-result"
-      + (!libraryMode && isOwned(row) ? " owned" : "")
+      + (isOwned(row) ? " owned" : "")
       + (SEARCH_PLAYING_ID === row.id ? " playing" : "");
     item.dataset.id = String(row.id);
 
@@ -1688,11 +1314,11 @@ function renderSearchResults() {
     title.textContent = `${row.artist} - ${row.title}`;
     const meta = document.createElement("span");
     meta.className = "search-meta";
-    meta.textContent = rowMetaText(row);
+    meta.textContent = searchMetaText(row);
     info.append(title, meta);
     item.appendChild(info);
 
-    if (!libraryMode && isOwned(row)) {
+    if (isOwned(row)) {
       const owned = document.createElement("span");
       owned.className = "badge ok";
       owned.textContent = "already in library";
@@ -1706,32 +1332,26 @@ function renderSearchResults() {
     toggle.type = "button";
     toggle.className = "secondary small preview-toggle";
     toggle.textContent = SEARCH_PLAYING_ID === row.id ? "Pause" : "Play";
-    toggle.disabled = !previewAvailable(row);
-    if (toggle.disabled) {
-      toggle.title = libraryMode ? "No playable file for this row" : "No preview available";
-    }
+    toggle.disabled = !row.preview_url;
+    if (!row.preview_url) toggle.title = "No preview available";
     toggle.addEventListener("click", () => toggleSearchPreview(row));
     actions.appendChild(toggle);
 
-    // Library rows are already on disk: selection and add-to-library only make
-    // sense for catalogue results, so no checkbox is rendered here.
-    if (!libraryMode) {
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.checked = SEARCH_SELECTED.has(row.id);
-      check.setAttribute("aria-label", `Select ${row.artist} - ${row.title}`);
-      check.addEventListener("change", () => {
-        if (check.checked) SEARCH_SELECTED.add(row.id);
-        else SEARCH_SELECTED.delete(row.id);
-        updateSearchFooter();
-      });
-      actions.appendChild(check);
-    }
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = SEARCH_SELECTED.has(row.id);
+    check.setAttribute("aria-label", `Select ${row.artist} - ${row.title}`);
+    check.addEventListener("change", () => {
+      if (check.checked) SEARCH_SELECTED.add(row.id);
+      else SEARCH_SELECTED.delete(row.id);
+      updateSearchFooter();
+    });
+    actions.appendChild(check);
 
     item.appendChild(actions);
     list.appendChild(item);
   }
-  footer.hidden = libraryMode;
+  footer.hidden = false;
   updateSearchFooter();
 }
 
@@ -1747,64 +1367,32 @@ function toggleSelectAllShown() {
 
 async function runSearch() {
   const query = $("searchQuery").value.trim();
-  const libraryMode = isLibrarySearch();
-  if (!query && !libraryMode) {
+  if (!query) {
     setSearchStatus("Type a song or artist to search.");
     return;
   }
-  const root = $("outputDir").value.trim();
   stopSearchPreview();
   SEARCH_SELECTED.clear();
   SEARCH_OWNED.clear();
   $("searchResults").innerHTML = "";
   $("searchFooter").hidden = true;
   $("searchBtn").disabled = true;
-  setSearchStatus(
-    libraryMode
-      ? `Searching ${root || "the library folder"}...`
-      : "Searching..."
-  );
+  setSearchStatus("Searching...");
   try {
-    const url = libraryMode
-      ? `/api/library/search?q=${encodeURIComponent(query)}` +
-        `&root=${encodeURIComponent(root)}&limit=50`
-      : `/api/search?q=${encodeURIComponent(query)}&limit=20`;
-    const resp = await fetch(url);
+    const resp = await fetch(
+      `/api/search?q=${encodeURIComponent(query)}&limit=20`
+    );
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const detail = data.detail;
       SEARCH_RESULTS = [];
       renderSearchResults();
-      const message = typeof detail === "string" ? detail : "HTTP " + resp.status;
       setSearchStatus(
-        (libraryMode ? "Library search failed: " : "Search failed: ") + message
+        "Search failed: " + (typeof detail === "string" ? detail : "HTTP " + resp.status)
       );
       return;
     }
     SEARCH_RESULTS = data.results || [];
-
-    if (libraryMode) {
-      renderSearchResults();
-      const shown = SEARCH_RESULTS.length;
-      const total = Number(data.total) || shown;
-      const folder = data.root || root || "the library folder";
-      const suffix = data.cached ? " (cached)" : "";
-      if (!shown) {
-        setSearchStatus(
-          query
-            ? `No songs in ${folder} match "${query}".`
-            : `No audio files found in ${folder}.`
-        );
-      } else if (query) {
-        setSearchStatus(
-          `${shown} of ${total} song(s) in ${folder} match "${query}"${suffix}.`
-        );
-      } else {
-        setSearchStatus(`Showing ${shown} of ${total} song(s) in ${folder}${suffix}.`);
-      }
-      return;
-    }
-
     const sources = data.sources || {};
     const provider = sources.deezer ? "Deezer" : "iTunes";
     const suffix = data.cached ? " (cached)" : "";
@@ -1913,11 +1501,6 @@ function connectSearchJob(jobId, accepted) {
 }
 
 async function addSelectedToLibrary() {
-  if (isLibrarySearch()) return;
-  if (!QUALITY_OPTIONS) {
-    setSearchStatus("Audio quality options are still loading. Try again in a moment.");
-    return;
-  }
   const items = SEARCH_RESULTS.filter((row) => SEARCH_SELECTED.has(row.id));
   if (!items.length) return;
 
@@ -1939,7 +1522,7 @@ async function addSelectedToLibrary() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         items,
-        quality: qualityPayload(),
+        preset: $("preset").value || null,
         force: false,
       }),
     });
@@ -1956,7 +1539,9 @@ async function addSelectedToLibrary() {
     const skipped = data.skipped || [];
     for (const item of skipped) {
       addSearchProgressLine("skipped", item.label || "", item.reason || "skipped");
-      if (item.reason === "already in library") markOwnedByLabel(item.label);
+      if (item.reason === "already owned" || item.reason === "already in library") {
+        markOwnedByLabel(item.label);
+      }
     }
 
     if (!data.job_id) {

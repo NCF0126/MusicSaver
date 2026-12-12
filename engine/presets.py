@@ -10,8 +10,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .audio_quality import build_preset as _build_quality_preset
-
 try:  # pragma: no cover - yaml is available in this environment
     import yaml
 except ImportError:  # pragma: no cover
@@ -50,38 +48,35 @@ class Preset:
         }
 
 
-def _car_safe_preset(preset_id: str, name: str, codec_id: str, kbps: int, hz: int) -> Preset:
-    """Build a head-unit preset from the perceptual matrix in audio_quality."""
-    spec = _build_quality_preset(codec_id, kbps, hz)
-    return Preset(
-        id=preset_id,
-        name=name,
-        extension=spec.extension,
-        codec=spec.codec,
-        bitrate=spec.bitrate,
-        sample_rate=spec.sample_rate,
-        channels=spec.channels,
-        tag_format=spec.tag_format,
-        folder_template=spec.folder_template,
-        filename_template=spec.filename_template,
-        max_files_warn=spec.max_files_warn,
-        extra_ffmpeg_args=list(spec.extra_ffmpeg_args),
-    )
-
-
 DEFAULT_PRESETS: Dict[str, Preset] = {
-    # Primary target: 2011 Acura TSX (2nd-gen CU2) USB audio. Built from
-    # engine.audio_quality so the perceptual ceilings cannot drift apart.
-    "acura-tsx-2011": _car_safe_preset(
-        "acura-tsx-2011", "2011 Acura TSX (USB, MP3 256)", "mp3", 256, 44100
+    # Primary target: 2011 Acura TSX (2nd-gen CU2) USB audio.
+    "acura-tsx-2011": Preset(
+        id="acura-tsx-2011",
+        name="2011 Acura TSX (USB, MP3 320)",
+        extension="mp3",
+        codec="libmp3lame",
+        bitrate="320k",
+        sample_rate=44100,
+        channels=2,
+        tag_format="id3",
+        folder_template="{artist}/{album}",
+        filename_template="{track_number:02d} - {title}",
+        max_files_warn=700,
     ),
-    # Conservative fallback for head units that choke on 256 kbps MP3.
-    "acura-tsx-2011-safe": _car_safe_preset(
-        "acura-tsx-2011-safe", "2011 Acura TSX (USB, MP3 192 — safe)", "mp3", 192, 44100
+    # Conservative fallback for head units that choke on 320 kbps MP3.
+    "acura-tsx-2011-safe": Preset(
+        id="acura-tsx-2011-safe",
+        name="2011 Acura TSX (USB, MP3 192 — safe)",
+        extension="mp3",
+        codec="libmp3lame",
+        bitrate="192k",
+        sample_rate=44100,
+        channels=2,
+        tag_format="id3",
+        folder_template="{artist}/{album}",
+        filename_template="{track_number:02d} - {title}",
+        max_files_warn=700,
     ),
-    # Legacy CLI presets below intentionally bypass the perceptual ceiling
-    # (mp3-320, lossless flac). They are kept for command-line back-compat; the
-    # quality chooser never offers them.
     "mp3-320": Preset(
         id="mp3-320", name="MP3 320 kbps", extension="mp3", codec="libmp3lame", bitrate="320k"
     ),    "mp3-256": Preset(

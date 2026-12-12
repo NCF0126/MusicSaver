@@ -33,11 +33,7 @@ SETTLE_SECONDS = 0.05
 # One USB writer at a time, even if a job and a manual transfer overlap.
 _WRITE_LOCK = threading.Lock()
 
-# MusicSaver's conservative USB layout budget, not the car's published ceiling.
-# The 2010 TSX nav manual for this CU2 unit lists up to 700 folders or 15,000
-# files; the app deliberately stays within 700 total entries, 255 folders and 99
-# songs per Disc NN folder so cheap flash and the head unit's indexer stay
-# comfortable. See README "Manual limit vs. app budget".
+# Acura USB limits (owner's manual): 255 folders, 700 files, 99 files per folder.
 MAX_FILES = 700
 MAX_FOLDERS = 255
 MAX_PER_FOLDER = 99
@@ -316,7 +312,7 @@ def plan_car_layout(
     """Work out the full ``(source, destination)`` list for the Disc layout.
 
     With *dedupe* on, only one file per song is planned (the canonical copy), so
-    the 700-entry budget counts songs rather than repeated copies of the same song.
+    the 700-file cap counts songs rather than repeated copies of the same song.
     *exclude_keys* are songs that already live on another non-cleared drive;
     they are left out of the plan (and out of the cap) entirely.
     """
@@ -378,12 +374,12 @@ def write_capacity(
     max_per_folder: int = MAX_PER_FOLDER,
     max_folders: int = MAX_FOLDERS,
 ) -> dict:
-    """How many more songs fit under MusicSaver's conservative entry budget.
+    """How many more songs fit when folder entries count against the file budget.
 
-    The app counts every directory entry against its 700-entry budget: the
-    songs, the wallpapers, *and* the folders.  That is much stricter than the
-    2010 TSX nav manual's USB ceiling (700 folders or 15,000 files) and keeps
-    the numbers stable whether or not the head unit counts folders.
+    A strict reading of the head unit's "700 files" limit counts every directory
+    entry: the songs, the wallpapers, *and* the folders.  This simulates filling
+    the drive under that rule, so the numbers are the same whether the unit
+    counts folders or not.
     """
     root = Path(root)
     present = iter_audio(root)
@@ -466,7 +462,7 @@ def drive_capacity(
 def other_file_count(root: str | Path) -> int:
     """Non-audio files on the drive (wallpaper pictures, notes, stray files).
 
-    They still occupy directory entries, so the 700-entry budget has to account
+    They still occupy directory entries, so the 700-file ceiling has to account
     for them — otherwise a stick with car wallpapers silently ends up over it.
     """
     root = Path(root)
@@ -906,10 +902,8 @@ def iter_car_repack(
 ) -> Iterator[dict]:
     """Car-safe layout: flat `Artist - file.ext` inside `Disc NN` folders.
 
-    The head unit flattens nested folders, so a mirrored artist/album tree can
-    exceed its depth/limit.  MusicSaver's own layout budget is stricter than the
-    manual: 255 folders, 700 total entries and 99 songs per folder (the 2010 TSX
-    nav manual lists 700 folders / 15,000 files; see README).
+    The head unit flattens nested folders and caps the drive at 255 folders /
+    700 files / 99 per folder, so a mirrored artist/album tree can exceed it.
 
     *dedupe* keeps one file per song; *prune* deletes copies on the drive that
     are not part of the plan (leftovers from earlier runs).  *exclude_keys* are

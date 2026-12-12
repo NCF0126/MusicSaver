@@ -131,7 +131,11 @@ def test_owned_library_key_is_skipped(client, job_manager, monkeypatch, tmp_path
     assert body["accepted"] == 0
     assert body["job_id"] is None
     assert body["skipped"] == [
-        {"label": "Kendrick Lamar - wacced out murals", "reason": "already in library"}
+        {
+            "label": "Kendrick Lamar - wacced out murals",
+            "reason": "already owned",
+            "source": "library",
+        }
     ]
     assert started == []
 
@@ -178,131 +182,3 @@ def test_job_config_never_transfers_to_usb(client, job_manager, monkeypatch, tmp
     assert config.source_dir == str(output)
     assert config.output_dir == str(output)
     assert config.tracks[0].source_ref == "itunes:1779874708"
-
-
-# ---------------------------------------------------------------------------
-# Perceptual quality chooser: an explicit selection overrides the named preset
-# ---------------------------------------------------------------------------
-
-
-def test_quality_override_sets_the_job_config(client, job_manager, monkeypatch, tmp_path):
-    import app.main as main
-
-    manager, started = job_manager
-    output = tmp_path / "output"
-    monkeypatch.setattr(main, "DEFAULT_OUTPUT", output)
-
-    resp = client.post(
-        "/api/library/add",
-        json={
-            "items": [_row()],
-            "quality": {"codec": "wma", "bitrate_kbps": 192, "sample_rate": 44100},
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    job = manager.get(body["job_id"])
-    assert job is not None and started == [job]
-
-    override = job.config.preset_override
-    assert override is not None
-    assert override.id == "custom-wma-192-44100"
-    assert override.extension == "wma"
-    assert override.codec == "wmav2"
-    assert override.bitrate == "192k"
-    assert override.tag_format == "asf"
-
-    spec = job.config.audio_spec
-    assert spec["codec"] == "wmav2"
-    assert spec["extension"] == "wma"
-    assert spec["bitrate_kbps"] == 192
-    assert spec["sample_rate"] == 44100
-    assert spec["channels"] == 2
-    assert job.config.preset_id == override.id
-    assert body["audio"] == spec
-
-
-def test_quality_with_only_a_codec_uses_the_recommended_tier(
-    client, job_manager, monkeypatch, tmp_path
-):
-    import app.main as main
-
-    manager, _started = job_manager
-    monkeypatch.setattr(main, "DEFAULT_OUTPUT", tmp_path / "output")
-
-    resp = client.post(
-        "/api/library/add",
-        json={"items": [_row()], "quality": {"codec": "aac"}},
-    )
-    assert resp.status_code == 200, resp.text
-    job = manager.get(resp.json()["job_id"])
-    assert job.config.preset_override.bitrate == "256k"
-    assert job.config.preset_override.sample_rate == 44100
-
-
-def test_quality_override_can_target_an_iphone(client, job_manager, monkeypatch, tmp_path):
-    import app.main as main
-
-    manager, _started = job_manager
-    monkeypatch.setattr(main, "DEFAULT_OUTPUT", tmp_path / "output")
-
-    resp = client.post(
-        "/api/library/add",
-        json={
-            "items": [_row()],
-            "quality": {
-                "target": "iphone",
-                "codec": "aac",
-                "bitrate_kbps": 256,
-                "sample_rate": 44100,
-            },
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    job = manager.get(resp.json()["job_id"])
-    override = job.config.preset_override
-    assert override is not None and override.extension == "m4a"
-    assert job.config.audio_spec["target"] == "iphone"
-    assert resp.json()["audio"]["target"] == "iphone"
-
-
-@pytest.mark.parametrize(
-    "quality, expected",
-    [
-        ({"codec": "mp3", "bitrate_kbps": 320}, "ceiling"),
-        ({"codec": "mp3", "sample_rate": 96000}, "ceiling"),
-        ({"codec": "wma", "bitrate_kbps": 256}, "WMA"),
-        ({"codec": "wma", "sample_rate": 48000}, "not offered"),
-        ({"codec": "flac"}, "Lossless"),
-        ({"codec": "wma", "target": "iphone"}, "not offered for"),
-        ({"codec": "aac", "target": "tape-deck"}, "Unknown playback target"),
-        ({"bitrate_kbps": 192}, "codec is required"),
-        ({}, "quality.codec is required"),
-    ],
-)
-def test_invalid_quality_is_400(client, job_manager, quality, expected):
-    _manager, started = job_manager
-    resp = client.post(
-        "/api/library/add",
-        json={"items": [_row()], "quality": quality},
-    )
-    assert resp.status_code == 400, resp.text
-    assert expected in resp.json()["detail"]
-    assert started == []
-
-
-def test_named_preset_keeps_working_without_quality(client, job_manager, monkeypatch, tmp_path):
-    import app.main as main
-
-    manager, _started = job_manager
-    monkeypatch.setattr(main, "DEFAULT_OUTPUT", tmp_path / "output")
-
-    resp = client.post(
-        "/api/library/add",
-        json={"items": [_row()], "preset": "acura-tsx-2011-safe"},
-    )
-    assert resp.status_code == 200, resp.text
-    job = manager.get(resp.json()["job_id"])
-    assert job.config.preset_override is None
-    assert job.config.preset_id == "acura-tsx-2011-safe"
-    assert job.config.audio_spec["bitrate"] == "192k"
