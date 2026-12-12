@@ -261,6 +261,24 @@ Add selected rows with `POST /api/library/add` — pass `quality`
 (`{target, codec, bitrate_kbps, sample_rate}`) to use a custom quality instead
 of a named preset.
 
+## Owned library manifest
+
+Scanning `output/` only knows about audio files that are on this machine. When
+the library also lives on an offline laptop, a download would duplicate songs
+whose files are elsewhere. `engine/owned.py` keeps a small durable manifest in
+`.state/owned.json` (independent of the filesystem) and
+`scripts/import_owned_csv.py` loads an export into it:
+
+```bash
+./.venv/bin/python scripts/import_owned_csv.py export.csv --source <label>
+```
+
+`GET /api/owned` reports `count`, `sources`, `updated_at` and the manifest
+`path`. `POST /api/library/add` unions the manifest with the on-disk scan,
+matching both through `engine.dedupe.song_key`, so a file on disk and a
+manifest row for the same track are recognised as already owned. See
+[docs/OWNED-MANIFEST.md](docs/OWNED-MANIFEST.md).
+
 ---
 
 ## CSV support
@@ -594,11 +612,13 @@ engine/         conversion pipeline: importer, resolver, download, transcoder,
                 tagger, organizer, usb, dedupe, transfer
   audio_quality.py  perceptual format/bitrate/sample-rate matrix and policy
   library.py        local library index, search and path-safe preview resolver
+  owned.py          durable owned-track manifest (works without the audio)
   catalog.py        iTunes/Deezer catalogue search and preview policy
   presets.py        target presets, including the Acura TSX preset
 scripts/        format_usb.sh (root helper for the TSX format), dedupe_usb.py (drive cleanup)
 web/            single-page UI (index.html, app.js, style.css)
 tests/          unit/integration tests
+docs/           owned-manifest guide and the Search-tab report
 presets.yaml    editable target presets
 run.sh          start script
 requirements.txt / requirements-dev.txt   runtime / test dependencies
