@@ -25,7 +25,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from engine import audio_quality, catalog, library  # noqa: E402
+from engine import audio_quality, catalog, library, owned  # noqa: E402
 from engine.importer import CSVFormatError  # noqa: E402
 from engine.models import Track  # noqa: E402
 from engine.presets import DEFAULT_PRESET_ID, Preset, get_preset, list_presets  # noqa: E402
@@ -235,7 +235,24 @@ async def health() -> dict:
         ffmpeg_ok = True
     except Exception:
         ffmpeg_ok = False
-    return {"status": "ok", "ffmpeg": ffmpeg_ok, "presets": len(list_presets())}
+    return {
+        "status": "ok",
+        "ffmpeg": ffmpeg_ok,
+        "presets": len(list_presets()),
+        "owned": owned.load().count,
+    }
+
+
+@app.get("/api/owned")
+async def api_owned() -> dict:
+    """What the persistent ownership manifest knows, even without output files."""
+    registry = await asyncio.to_thread(owned.load)
+    return {
+        "count": registry.count,
+        "sources": registry.sources,
+        "updated_at": registry.updated_at,
+        "path": str(registry.path),
+    }
 
 
 @app.get("/api/presets")
@@ -566,8 +583,12 @@ async def api_library_add(req: LibraryAddRequest) -> dict:
         audio_spec = audio_quality.spec_from_preset(named_preset, target=target_id)
 
     output_root = Path(DEFAULT_OUTPUT)
-    # Indexing the library reads tags, so it runs off the event loop.
+    # Indexing the library reads tags, so it runs off the event loop.  The
+    # manifest covers songs whose files are not on this machine (an offline
+    # laptop library), so it is unioned with the scan.
     index = await asyncio.to_thread(_owned_index, output_root)
+    registry = await asyncio.to_thread(owned.load)
+    manifest_keys = registry.keys
 
     tracks: list = []
     skipped: list = []
@@ -583,9 +604,22 @@ async def api_library_add(req: LibraryAddRequest) -> dict:
             missing = "title" if not track.title else "artist"
             skipped.append({"label": label, "reason": f"missing {missing}"})
             continue
-        if not req.force and song_key(track.artist, track.title) in index:
-            skipped.append({"label": track.label(), "reason": "already in library"})
-            continue
+        if not req.force:
+            key = song_key(track.artist, track.title)
+            if key in manifest_keys:
+                skipped.append(
+                    {
+                        "label": track.label(),
+                        "reason": "already owned",
+                        "source": "manifest",
+                    }
+                )
+                continue
+            if key in index:
+                skipped.append(
+                    {"label": track.label(), "reason": "already in library"}
+                )
+                continue
         tracks.append(track)
 
     if not tracks:
